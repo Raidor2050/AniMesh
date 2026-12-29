@@ -12,8 +12,6 @@ interface Hotspot {
   label: string
 }
 
-type HotspotFn = (vw: number, vh: number) => Hotspot
-
 interface TutorialStep {
   id: string
   title: string
@@ -21,7 +19,8 @@ interface TutorialStep {
   blurb: string
   keys: string[]
   accent: string
-  hotspot?: HotspotFn
+  /** data-tour id of the control to spotlight */
+  target?: string
   diagram?: 'immersiveBar'
 }
 
@@ -32,30 +31,10 @@ function clamp(v: number, lo: number, hi: number) {
   return Math.max(lo, Math.min(hi, v))
 }
 
-const connectAudio: HotspotFn = (vw, vh) => ({
-  x: clamp(vw - 16 - 204, 8, Math.max(8, vw - 220)), y: clamp(vh - 16 - 46, 8, vh - 60),
-  w: 204, h: 46, label: 'Connect Audio Source',
-})
-
-const shaderName: HotspotFn = (vw) => ({
-  x: vw / 2 - 140, y: 12, w: 280, h: 26, label: 'Active shader',
-})
-
-const libraryBtn: HotspotFn = (_vw, vh) => ({
-  x: 12, y: clamp(vh / 2 - 24, 70, vh - 130), w: 42, h: 42, label: 'Library',
-})
-
-const fullscreenBtn: HotspotFn = (_vw, vh) => ({
-  x: 12, y: clamp(vh / 2 + 24, 118, vh - 82), w: 42, h: 42, label: 'Fullscreen',
-})
-
-const streamBox: HotspotFn = (vw, _vh) => ({
-  x: Math.max(64, vw - 252), y: 52, w: 244, h: 150, label: 'Audio Stream box',
-})
-
-const panelsTab: HotspotFn = (vw, vh) => ({
-  x: vw - 44, y: clamp(vh / 2 - 30, 70, vh - 96), w: 32, h: 60, label: 'Panels',
-})
+function measure(target: string | undefined, label: string): Hotspot | undefined {
+  const r = target ? document.querySelector(`[data-tour="${target}"]`)?.getBoundingClientRect() : undefined
+  return r ? { x: r.x, y: r.y, w: r.width, h: r.height, label } : undefined
+}
 
 const STEPS: TutorialStep[] = [
   {
@@ -72,60 +51,50 @@ const STEPS: TutorialStep[] = [
     title: 'Connect Audio',
     kicker: 'The visual engine needs a signal',
     blurb:
-      'Tap “Connect Audio Source” in the bottom-right to feed the visuals. Pick Demo (synthetic), Mic, System audio, or a File. Nothing plays until a source is connected.',
+      'Tap “Connect Audio Source” in the bottom bar to feed the visuals. Pick Demo (synthetic), Mic, System audio, or a File. Nothing plays until a source is connected.',
     keys: ['D'],
     accent: '#22C55E',
-    hotspot: connectAudio,
+    target: 'audio',
   },
   {
     id: 'shader',
     title: 'Know what you are watching',
-    kicker: 'Top bar',
+    kicker: 'Bottom bar',
     blurb:
-      'The active shader’s name is always displayed in the top bar, so changes never go unnoticed. Hit Space to shuffle to a random visual.',
+      'The active shader’s name sits in the middle of the bottom bar, so changes never go unnoticed. Hit Space to shuffle to a random visual.',
     keys: ['Space', '[', ']'],
     accent: '#818CF8',
-    hotspot: shaderName,
+    target: 'name',
   },
   {
     id: 'library',
     title: 'The Library',
     kicker: 'Browse 1000+ visuals',
     blurb:
-      'The glowing book icon on the left opens a searchable Library of shaders and pattern objects. Keyboard shortcuts work from anywhere.',
+      'The Library button opens a searchable Library of shaders and pattern objects. Keyboard shortcuts work from anywhere.',
     keys: ['?', '[' , ']'],
     accent: '#A855F7',
-    hotspot: libraryBtn,
+    target: 'library',
   },
   {
     id: 'fullscreen',
     title: 'Fullscreen Mode',
     kicker: 'Go immersive',
     blurb:
-      'Press F (or the expand button) to drop every panel and absorb the visuals full-screen. The visuals crossfade between every change.',
+      'Press F (or the expand button) to hide every control and absorb the visuals full-screen. The visuals crossfade between every change.',
     keys: ['F'],
     accent: '#6366F1',
-    hotspot: fullscreenBtn,
+    target: 'fullscreen',
   },
   {
-    id: 'stream',
-    title: 'The Audio Stream Box',
-    kicker: 'See the signal',
+    id: 'inspector',
+    title: 'Tune, React, Scope',
+    kicker: 'One side panel',
     blurb:
-      'The top-right box visualizes the raw signal in 9 views picked from its dropdown, including waveform streams, spectrums, bars, a peak meter and a vectorscope.',
-    keys: [],
-    accent: '#06B6D4',
-    hotspot: streamBox,
-  },
-  {
-    id: 'panels',
-    title: 'Parameter & EQ Mapping',
-    kicker: 'Right side',
-    blurb:
-      'The slim tab on the right edge toggles the Parameter box and the EQ Mapping box (P). every shader exposes live sliders and audio-reactive mappings.',
+      'Tune holds the visual’s sliders and presets, React sets how strongly it follows the music, and Scope shows the live signal. The bars fade away while you watch; move the mouse to bring them back.',
     keys: ['P'],
     accent: '#EC4899',
-    hotspot: panelsTab,
+    target: 'inspector',
   },
   {
     id: 'immersive',
@@ -171,7 +140,7 @@ const SHORTCUT_GROUPS: { group: string; items: { keys: string[]; label: string }
       { keys: ['?'], label: 'Toggle Library' },
       { keys: ['N'], label: 'Create a shader' },
       { keys: ['F'], label: 'Fullscreen mode' },
-      { keys: ['P'], label: 'Parameter + EQ panels' },
+      { keys: ['P'], label: 'Side panel' },
       { keys: ['H'], label: 'This controls guide' },
       { keys: ['Esc'], label: 'Close / exit' },
     ],
@@ -255,7 +224,7 @@ export function TutorialOverlay() {
 
   if (!open) return null
 
-  const hot = step.hotspot ? step.hotspot(vw, vh) : undefined
+  const hot = measure(step.target, step.title)
   const spotX = hot ? clamp(hot.x, 0, vw - hot.w) : 0
   const spotY = hot ? clamp(hot.y, 0, vh - hot.h) : 0
 
@@ -362,7 +331,7 @@ export function TutorialOverlay() {
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.25 }}
           style={{
-            position: 'absolute', bottom: 230, left: '50%', transform: 'translateX(-50%)',
+            position: 'absolute', bottom: vh - 90, left: '50%', transform: 'translateX(-50%)',
             pointerEvents: 'none',
             display: 'flex', alignItems: 'center', gap: 6,
           }}
@@ -401,14 +370,15 @@ export function TutorialOverlay() {
 
       {/* Bottom HUD card */}
       <div style={{
-        position: 'absolute', bottom: clamp(vh * 0.06, 20, 64), left: '50%', transform: 'translateX(-50%)',
+        position: 'absolute', bottom: vw <= 720 ? 170 : 100, left: '50%', transform: 'translateX(-50%)',
+        maxHeight: vh - 250,
         width: 'min(680px, calc(100vw - 32px))',
         background: 'rgba(8,10,24,0.82)',
         border: `1px solid ${colors.surface.secondary}`,
         borderRadius: radii.lg,
         backdropFilter: 'blur(24px) saturate(1.2)',
         boxShadow: '0 24px 80px rgba(0,0,0,0.65), 0 0 0 1px rgba(255,255,255,0.03)',
-        overflow: 'hidden',
+        overflowX: 'hidden', overflowY: 'auto',
       }}>
         {/* Progress bar */}
         <div style={{ height: 2, background: colors.surface.secondary }}>

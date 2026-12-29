@@ -1,8 +1,6 @@
-import { useShaderStore, useUIStore, audioDataBridge } from '../state/stores'
-import { useState, useEffect } from 'react'
-import { motion, AnimatePresence } from 'motion/react'
+import { useShaderStore } from '../state/stores'
+import { useState } from 'react'
 import { colors, typography, spacing, radii } from '../ui/tokens'
-import { useDraggable } from '../hooks/useDraggable'
 import { ParameterSchema } from '../utils/types'
 import { getHeroPresets, ShaderPreset } from '../shaders/heroPresets'
 import { announce } from '../a11y/announcer'
@@ -23,16 +21,10 @@ export function ParameterPanel() {
   const params = useShaderStore(s => s.params)
   const setParam = useShaderStore(s => s.setParam)
   const setParams = useShaderStore(s => s.setParams)
-  const immersive = useUIStore(s => s.immersive)
-  const panelsVisible = useUIStore(s => s.panelsVisible)
-  const isMinimized = useUIStore(s => s.minimizedPanels.includes('params'))
-  const togglePanelMinimized = useUIStore(s => s.togglePanelMinimized)
   const savedChips = useShaderStore(s => s.savedChips)
   const commitParams = useShaderStore(s => s.commitParams)
   const saveChip = useShaderStore(s => s.saveChip)
   const removeChip = useShaderStore(s => s.removeChip)
-  const [audioLevel, setAudioLevel] = useState(0)
-  const [collapsed, setCollapsed] = useState(false)
   const [savingChip, setSavingChip] = useState(false)
   const [chipName, setChipName] = useState('')
 
@@ -54,157 +46,23 @@ export function ParameterPanel() {
     setSavingChip(false)
   }
 
-  const { isDragging, containerRef, dragProps } = useDraggable({
-    initialX: typeof window !== 'undefined' ? window.innerWidth - 496 : 800,
-    initialY: 60,
-    bounds: { left: 0, top: 48, right: 0, bottom: 0 },
-  })
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setAudioLevel(audioDataBridge.snapshot.volume)
-    }, 100)
-    return () => clearInterval(interval)
-  }, [])
-
-  if (!activeShader || immersive || !panelsVisible || isMinimized) return null
+  if (!activeShader) return null
 
   const paramDefs = activeShader.params
-  if (paramDefs.length === 0) return null
+  if (paramDefs.length === 0) return <p className="section">This visual has no parameters.</p>
 
   const audioParams = paramDefs.filter(p => p.group === 'audio')
   const visualParams = paramDefs.filter(p => p.group !== 'audio')
 
   return (
-    <AnimatePresence>
-      <motion.div
-        ref={containerRef}
-        {...dragProps}
-        initial={{ x: 20, opacity: 0 }}
-        animate={{ x: 0, opacity: 1 }}
-        exit={{ x: 20, opacity: 0 }}
-        transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-        style={{
-          position: 'absolute',
-          width: collapsed ? 36 : 232,
-          minHeight: collapsed ? 40 : 48,
-          maxHeight: collapsed ? undefined : 'calc(100vh - 80px)',
-          zIndex: isDragging ? 999 : 15,
-          background: colors.surface.panel,
-          backdropFilter: 'blur(24px) saturate(1.1)',
-          border: `1px solid ${colors.surface.secondary}`,
-          borderRadius: radii.lg,
-          overflow: 'hidden',
-          display: 'flex', flexDirection: 'column',
-          transition: isDragging ? 'none' : 'width 0.2s ease',
-          cursor: isDragging ? 'grabbing' : undefined,
-          userSelect: isDragging ? 'none' : undefined,
-        }}
-      >
-        {/* Header — drag handle */}
-        <div
-          style={{
-            padding: collapsed ? '12px 0' : `${spacing.scale[3]}px ${spacing.scale[4]}px`,
-            borderBottom: collapsed ? 'none' : `1px solid ${colors.surface.secondary}`,
-            display: 'flex', alignItems: 'center', justifyContent: collapsed ? 'center' : 'space-between',
-            cursor: isDragging ? 'grabbing' : 'pointer',
-            touchAction: 'none',
-          }}
-          onClick={() => {
-            if (!isDragging) setCollapsed(!collapsed)
-          }}
-        >
-          {collapsed ? (
-            <span style={{ fontSize: 14, color: colors.text.tertiary, transform: 'rotate(180deg)' }}>◂</span>
-          ) : (
-            <>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <span style={{
-                  fontFamily: typography.families.mono,
-                  fontSize: 10, fontWeight: 600,
-                  color: colors.text.tertiary,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.06em',
-                }}>Parameters</span>
-                <span style={{
-                  fontSize: 9,
-                  color: colors.text.disabled,
-                  fontFamily: typography.families.mono,
-                  background: colors.surface.primary,
-                  padding: '1px 5px',
-                  borderRadius: radii.xs,
-                }}>{paramDefs.length}</span>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    setParams(randomizeParams(paramDefs))
-                  }}
-                  aria-label="Randomize parameters"
-                  title="Randomize all"
-                  style={{
-                    width: 20, height: 20,
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    background: 'transparent',
-                    border: 'none',
-                    borderRadius: radii.xs,
-                    color: colors.text.disabled,
-                    fontSize: 12,
-                    cursor: 'pointer',
-                  }}
-                  onMouseEnter={e => { e.currentTarget.style.color = colors.accent.hover; e.currentTarget.style.background = colors.surface.primary }}
-                  onMouseLeave={e => { e.currentTarget.style.color = colors.text.disabled; e.currentTarget.style.background = 'transparent' }}
-                >🎲</button>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    if (activeShader) setParams({ ...activeShader.defaults })
-                  }}
-                  aria-label="Reset parameters"
-                  title="Reset to defaults"
-                  style={{
-                    width: 20, height: 20,
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    background: 'transparent',
-                    border: 'none',
-                    borderRadius: radii.xs,
-                    color: colors.text.disabled,
-                    fontSize: 13,
-                    cursor: 'pointer',
-                  }}
-                  onMouseEnter={e => { e.currentTarget.style.color = colors.accent.hover; e.currentTarget.style.background = colors.surface.primary }}
-                  onMouseLeave={e => { e.currentTarget.style.color = colors.text.disabled; e.currentTarget.style.background = 'transparent' }}
-                >↺</button>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    togglePanelMinimized('params')
-                  }}
-                  aria-label="Minimize parameters"
-                  title="Minimize"
-                  style={{
-                    width: 20, height: 20,
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    background: 'transparent',
-                    border: 'none',
-                    borderRadius: radii.xs,
-                    color: colors.text.disabled,
-                    fontSize: 14,
-                    lineHeight: 1,
-                    cursor: 'pointer',
-                    marginLeft: 2,
-                  }}
-                  onMouseEnter={e => { e.currentTarget.style.color = colors.text.secondary; e.currentTarget.style.background = colors.surface.primary }}
-                  onMouseLeave={e => { e.currentTarget.style.color = colors.text.disabled; e.currentTarget.style.background = 'transparent' }}
-                >−</button>
-              </div>
-            </>
-          )}
-        </div>
-
-        {!collapsed && (
-          <div style={{ flex: 1, overflow: 'auto', padding: `${spacing.scale[3]}px ${spacing.scale[4]}px` }}>
+    <div className="section">
+      <div className="section-head">
+        <span>{paramDefs.length} parameters</span>
+        <span style={{ display: 'flex', gap: 12 }}>
+          <button onClick={() => setParams(randomizeParams(paramDefs))} aria-label="Randomize parameters">Randomize</button>
+          <button onClick={() => setParams({ ...activeShader.defaults })} aria-label="Reset parameters">Reset</button>
+        </span>
+      </div>
             {/* Preset chips (D27) — instant recall + undo (Ctrl+Z) */}
             {(chips.length > 0 || savingChip) && (
               <div style={{ marginBottom: spacing.scale[4] }}>
@@ -335,34 +193,7 @@ export function ParameterPanel() {
                 ))}
               </div>
             )}
-          </div>
-        )}
-
-        {/* Audio level bar at bottom */}
-        {!collapsed && (
-          <div style={{
-            padding: `${spacing.scale[2]}px ${spacing.scale[4]}px`,
-            borderTop: `1px solid ${colors.surface.secondary}`,
-            flexShrink: 0,
-          }}>
-            <div style={{
-              height: 2,
-              background: 'rgba(255,255,255,0.04)',
-              borderRadius: 1,
-              overflow: 'hidden',
-            }}>
-              <div style={{
-                height: '100%',
-                width: `${audioLevel * 100}%`,
-                background: `linear-gradient(90deg, ${colors.accent.primary}, #A855F7)`,
-                borderRadius: 1,
-                transition: 'width 0.05s ease',
-              }} />
-            </div>
-          </div>
-        )}
-      </motion.div>
-    </AnimatePresence>
+    </div>
   )
 }
 

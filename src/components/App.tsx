@@ -1,30 +1,35 @@
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { useUIStore, useShaderStore, useAudioStore } from '../state/stores'
 import { BootSequence } from './BootSequence'
 import { CanvasLayer } from './CanvasLayer'
 import { SvgObjectLayer } from './SvgObjectLayer'
 import { TopBar } from './TopBar'
-import { LeftPanel } from './LeftPanel'
-import { StreamGraph } from './StreamGraph'
-import { ShaderCreator } from './ShaderCreator'
-import { CommandPalette } from './CommandPalette'
 import { AudioInitBar } from './AudioInitPanel'
-import { ParameterPanel } from './ParameterPanel'
-import { EQMappingPanel } from './EQMappingPanel'
-import { PanelToggleButton } from './PanelToggleButton'
+import { Dock } from './Dock'
+import { Inspector } from './Inspector'
+import { useIdleChrome } from '../hooks/useIdleChrome'
 import { ImmersiveMode } from './ImmersiveMode'
-import { LeftToolbar } from './LeftToolbar'
-import { MacroBar } from './MacroBar'
 import { A11yAnnouncer } from './A11yAnnouncer'
 import { ErrorBoundary } from './ErrorBoundary'
 import { PerformanceOverlay } from './PerformanceOverlay'
-import { TutorialOverlay } from './TutorialOverlay'
 import { tutorialSeen } from '../state/tutorial'
 import { getAudioEngine } from '../audio/audioSingleton'
 import { announce } from '../a11y/announcer'
 import { randomShader, cycleShader, randomVisual, cycleVisual } from '../state/shaderActions'
 
+// Loaded on first use to keep the first paint light.
+const LeftPanel = lazy(() => import('./LeftPanel').then(m => ({ default: m.LeftPanel })))
+const ShaderCreator = lazy(() => import('./ShaderCreator').then(m => ({ default: m.ShaderCreator })))
+const CommandPalette = lazy(() => import('./CommandPalette').then(m => ({ default: m.CommandPalette })))
+const TutorialOverlay = lazy(() => import('./TutorialOverlay').then(m => ({ default: m.TutorialOverlay })))
+
 export function App() {
+  const browserOpen = useUIStore(s => s.browserOpen)
+  const tutorialOpen = useUIStore(s => s.tutorialOpen)
+  // stays mounted after first open, so the exit animation and search survive
+  const [libraryUsed, setLibraryUsed] = useState(false)
+  if (browserOpen && !libraryUsed) setLibraryUsed(true)
+  useIdleChrome()
   const bootComplete = useUIStore(s => s.bootComplete)
   const immersive = useUIStore(s => s.immersive)
   const creatorOpen = useUIStore(s => s.creatorOpen)
@@ -92,7 +97,7 @@ export function App() {
         if (e.key === '?') store.toggleBrowser()
         if (e.key === 'n') store.toggleCreator()
         if (e.key === 'f') store.toggleImmersive()
-        if (e.key === 'p') store.togglePanelsVisible()
+        if (e.key === 'p') store.toggleInspector()
         // Controls tour (also reopened via the ? button in the top bar)
         if (e.key === 'h') store.toggleTutorial()
         // Perf overlay (D12): ref-driven DOM meter for the frame budget audit
@@ -131,17 +136,15 @@ export function App() {
         </ErrorBoundary>
         <ImmersiveMode />
         {bootComplete && !immersive && <TopBar />}
-        {bootComplete && <LeftToolbar />}
-        {bootComplete && !immersive && <LeftPanel />}
-        {bootComplete && !immersive && <StreamGraph />}
-        {bootComplete && !immersive && <ParameterPanel />}
-        {bootComplete && !immersive && <EQMappingPanel />}
-        {bootComplete && !immersive && <MacroBar />}
-        {bootComplete && !immersive && <PanelToggleButton />}
-        {bootComplete && <AudioInitBar />}
-        {bootComplete && creatorOpen && !immersive && <ShaderCreator />}
-        {commandPaletteOpen && <CommandPalette />}
-        {bootComplete && <TutorialOverlay />}
+        {bootComplete && !immersive && <Dock />}
+        {bootComplete && !immersive && <Inspector />}
+        {bootComplete && immersive && <AudioInitBar />}
+        <Suspense fallback={null}>
+          {bootComplete && libraryUsed && !immersive && <LeftPanel />}
+          {bootComplete && creatorOpen && !immersive && <ShaderCreator />}
+          {commandPaletteOpen && <CommandPalette />}
+          {bootComplete && tutorialOpen && <TutorialOverlay />}
+        </Suspense>
         <PerformanceOverlay />
         <A11yAnnouncer />
       </div>

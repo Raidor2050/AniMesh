@@ -1,9 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
-import { motion, AnimatePresence } from 'motion/react'
-import { useShaderStore, useUIStore, audioDataBridge } from '../state/stores'
+import { useShaderStore, audioDataBridge } from '../state/stores'
 import { AudioSignal, AudioMapping } from '../utils/types'
 import { colors, typography, spacing, radii } from '../ui/tokens'
-import { useDraggable } from '../hooks/useDraggable'
 
 const BANDS: { signal: AudioSignal; label: string; color: string; glowColor: string }[] = [
   { signal: 'sub', label: 'Sub', color: '#4F46E5', glowColor: 'rgba(79,70,229,0.4)' },
@@ -30,155 +28,14 @@ export function EQMappingPanel() {
   const updateMapping = useShaderStore(s => s.updateCustomAudioMapping)
   const disabledMappings = useShaderStore(s => s.disabledMappings)
   const toggleMappingDisabled = useShaderStore(s => s.toggleMappingDisabled)
-  const immersive = useUIStore(s => s.immersive)
-  const panelsVisible = useUIStore(s => s.panelsVisible)
-  const isMinimized = useUIStore(s => s.minimizedPanels.includes('eq'))
-  const togglePanelMinimized = useUIStore(s => s.togglePanelMinimized)
-  const [bandLevels, setBandLevels] = useState<Record<string, number>>({})
-  const [collapsed, setCollapsed] = useState(false)
-
-  const { isDragging, containerRef, dragProps } = useDraggable({
-    initialX: typeof window !== 'undefined' ? window.innerWidth - 496 : 800,
-    initialY: 330,
-    bounds: { left: 0, top: 48, right: 0, bottom: 0 },
-  })
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      const snap = audioDataBridge.snapshot
-      setBandLevels({
-        sub: snap.sub,
-        bass: snap.bass,
-        lowMid: snap.lowMid,
-        mid: snap.mid,
-        highMid: snap.highMid,
-        treble: snap.treble,
-      })
-    }, 50)
-    return () => clearInterval(interval)
-  }, [])
-
-  if (!activeShader || immersive || !panelsVisible || isMinimized) return null
+  if (!activeShader) return null
 
   const availableParams = activeShader.params.map(p => p.id)
   const shaderMappings = activeShader.audioMappings
 
   return (
-    <AnimatePresence>
-      <motion.div
-        ref={containerRef}
-        {...dragProps}
-        initial={{ x: 20, opacity: 0 }}
-        animate={{ x: 0, opacity: 1 }}
-        exit={{ x: 20, opacity: 0 }}
-        transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-        style={{
-          position: 'absolute',
-          width: collapsed ? 36 : 248,
-          minHeight: collapsed ? 40 : 48,
-          maxHeight: collapsed ? undefined : 'calc(100vh - 80px)',
-          zIndex: isDragging ? 999 : 16,
-          background: colors.surface.panel,
-          backdropFilter: 'blur(24px) saturate(1.1)',
-          border: `1px solid ${colors.surface.secondary}`,
-          borderRadius: radii.lg,
-          overflow: 'hidden',
-          display: 'flex', flexDirection: 'column',
-          transition: isDragging ? 'none' : 'width 0.2s ease',
-          cursor: isDragging ? 'grabbing' : undefined,
-          userSelect: isDragging ? 'none' : undefined,
-        }}
-      >
-        {/* Header — drag handle */}
-        <div
-          style={{
-            padding: collapsed ? '12px 0' : `${spacing.scale[3]}px ${spacing.scale[4]}px`,
-            borderBottom: collapsed ? 'none' : `1px solid ${colors.surface.secondary}`,
-            display: 'flex', alignItems: 'center', justifyContent: collapsed ? 'center' : 'space-between',
-            cursor: isDragging ? 'grabbing' : 'pointer',
-            touchAction: 'none',
-          }}
-          onClick={() => {
-            if (!isDragging) setCollapsed(!collapsed)
-          }}
-        >
-          {collapsed ? (
-            <span style={{ fontSize: 14, color: colors.text.tertiary, transform: 'rotate(180deg)' }}>◂</span>
-          ) : (
-            <>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <span style={{
-                  fontFamily: typography.families.mono,
-                  fontSize: 10, fontWeight: 600,
-                  color: colors.text.tertiary,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.06em',
-                }}>EQ Mapping</span>
-                <span style={{
-                  fontSize: 9,
-                  color: colors.text.disabled,
-                  fontFamily: typography.families.mono,
-                  background: colors.surface.primary,
-                  padding: '1px 5px',
-                  borderRadius: radii.xs,
-                }}>{customMappings.length}</span>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    togglePanelMinimized('eq')
-                  }}
-                  aria-label="Minimize EQ mapping"
-                  title="Minimize"
-                  style={{
-                    width: 20, height: 20,
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    background: 'transparent',
-                    border: 'none',
-                    borderRadius: radii.xs,
-                    color: colors.text.disabled,
-                    fontSize: 14,
-                    lineHeight: 1,
-                    cursor: 'pointer',
-                  }}
-                  onMouseEnter={e => { e.currentTarget.style.color = colors.text.secondary; e.currentTarget.style.background = colors.surface.primary }}
-                  onMouseLeave={e => { e.currentTarget.style.color = colors.text.disabled; e.currentTarget.style.background = 'transparent' }}
-                >−</button>
-              </div>
-            </>
-          )}
-        </div>
-
-        {!collapsed && (
-          <div style={{ flex: 1, overflow: 'auto', padding: `${spacing.scale[3]}px ${spacing.scale[4]}px` }}>
-            {/* Live Band Levels */}
-            <div style={{ marginBottom: spacing.scale[4] }}>
-              <div style={{
-                fontSize: 9,
-                fontFamily: typography.families.mono,
-                color: colors.text.disabled,
-                textTransform: 'uppercase',
-                letterSpacing: '0.06em',
-                marginBottom: spacing.scale[2],
-                display: 'flex', alignItems: 'center', gap: 5,
-              }}>
-                <div style={{
-                  width: 5, height: 5, borderRadius: '50%',
-                  background: colors.state.success,
-                  boxShadow: `0 0 6px ${colors.state.success}`,
-                  animation: 'pulse-glow 2s ease-in-out infinite',
-                }} />
-                Live Bands
-              </div>
-              {BANDS.map(band => (
-                <BandLevelRow
-                  key={band.signal}
-                  band={band}
-                  level={bandLevels[band.signal] ?? 0}
-                />
-              ))}
-            </div>
+    <div className="section">
+            <LiveBands />
 
             {/* Shader's built-in mappings (read-only display) */}
             {shaderMappings.length > 0 && (
@@ -285,10 +142,25 @@ export function EQMappingPanel() {
                 + Add Mapping
               </button>
             </div>
-          </div>
-        )}
-      </motion.div>
-    </AnimatePresence>
+    </div>
+  )
+}
+
+/** Isolated so the 20 Hz meter refresh never re-renders the mapping editor. */
+function LiveBands() {
+  const [levels, setLevels] = useState<Record<string, number>>({})
+  useEffect(() => {
+    const interval = setInterval(() => {
+      const { sub, bass, lowMid, mid, highMid, treble } = audioDataBridge.snapshot
+      setLevels({ sub, bass, lowMid, mid, highMid, treble })
+    }, 50)
+    return () => clearInterval(interval)
+  }, [])
+  return (
+    <div style={{ marginBottom: spacing.scale[4] }}>
+      <div className="section-head"><span>Live bands</span></div>
+      {BANDS.map(band => <BandLevelRow key={band.signal} band={band} level={levels[band.signal] ?? 0} />)}
+    </div>
   )
 }
 

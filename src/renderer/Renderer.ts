@@ -4,6 +4,7 @@ import { FeatureGraph, DEFAULT_PROFILE, legacyToRoutes, Route, ParamRanges, MACR
 import { audioDataBridge, useUIStore } from '../state/stores'
 import { ProgramCache } from './programCache'
 import { createStageState, stepStage } from './stageFx'
+import { createPointerState, stepPointer } from './pointerFx'
 import { stepAdaptive, createAdaptiveState, AdaptiveState } from './adaptive'
 
 /** Stable id for an audio mapping, shared with the EQ Mapping panel toggle. */
@@ -81,6 +82,10 @@ uniform float uDrop;
 uniform float uTrail;
 uniform float uHueDrift;
 uniform float uSeed;
+// xy position, z hover strength, w hold strength
+uniform vec4 uPointer;
+// xy position, z age in seconds
+uniform vec3 uRipples[4];
 out vec4 fragColor;
 mat3 hueRotate(float a) {
   float c = cos(a), s = sin(a);
@@ -108,6 +113,23 @@ void main() {
   float fx = uFx * uReact;
   vec2 asp = uResolution / max(min(uResolution.x, uResolution.y), 1.0);
   vec2 p = vUv - 0.5;
+  // pointer lens: magnifies and swirls around the cursor or finger
+  vec2 sq = p * asp;
+  vec2 mp = (uPointer.xy - 0.5) * asp;
+  vec2 md = sq - mp;
+  float lens = exp(-dot(md, md) * 14.0) * uPointer.z;
+  sq = mp + rot(lens * (0.9 + 2.4 * uPointer.w) * uReact) * md * (1.0 - 0.3 * lens * uReact);
+  // click / tap ripples push the picture outward
+  float ripple = 0.0;
+  for (int i = 0; i < 4; i++) {
+    vec2 rd = sq - (uRipples[i].xy - 0.5) * asp;
+    float len = length(rd);
+    float rb = (len - uRipples[i].z * 0.9) * 14.0;
+    float rw = exp(-rb * rb) * exp(-uRipples[i].z * 2.2) * step(uRipples[i].z, 1.75);
+    sq -= rd / max(len, 1e-4) * rw * 0.05 * uReact;
+    ripple += rw;
+  }
+  p = sq / asp;
   // kick punch (zooms inward only, so edges never smear)
   p *= (1.0 - 0.045 * uKick * uReact) / max(uZoom, 1.0);
   // camera: beat-kicked spin and a slow drifting sway
@@ -155,6 +177,9 @@ void main() {
   // soft contrast and vignette that opens up on the kick
   color = mix(color, color * color * (3.0 - 2.0 * color), 0.22);
   color *= 1.0 - 0.30 * smoothstep(0.35, 1.05, length(vUv - 0.5) * 1.3) * (1.0 - 0.6 * uKick);
+  // light under the pointer and along each ripple
+  vec3 touch = 0.55 + 0.45 * cos(uTime * 1.5 + uPointer.x * 4.0 + vec3(0.0, 2.1, 4.2));
+  color += touch * (ripple * 0.35 + exp(-dot(md, md) * 60.0) * uPointer.z * (0.10 + 0.25 * uPointer.w));
   // sparks thrown out by each beat
   float age = uRingAge;
   if (fx > 0.0 && age < 0.7 && uRingAmp > 0.01) {
@@ -212,7 +237,7 @@ void main() {
 const COMPOSITE_UNIFORMS = [
   'uScene', 'uBloom', 'uBloomStrength', 'uSaturation', 'uBrightness', 'uIntensity', 'uHueShift', 'uZoom',
   'uTime', 'uKick', 'uBassLevel', 'uTrebleLevel', 'uEnergy', 'uRingAge', 'uRingAmp', 'uReact', 'uResolution', 'uLast', 'uAudio', 'uFx', 'uAngle', 'uSway', 'uMove',
-  'uMoveAmt', 'uSegments', 'uDrop', 'uTrail', 'uHueDrift', 'uSeed',
+  'uMoveAmt', 'uSegments', 'uDrop', 'uTrail', 'uHueDrift', 'uSeed', 'uPointer', 'uRipples[0]',
 ]
 
 // Audio routes into these are damped for built-in shader mappings: a raw bass
@@ -274,6 +299,8 @@ export class Renderer {
 
   private clock: number | null = null
   private stage = createStageState()
+  /** written by CanvasLayer's pointer listeners */
+  readonly pointer = createPointerState()
   // previous composited frame, for echo trails
   private lastTex: WebGLTexture | null = null
   private lastSize = ''
@@ -580,6 +607,12 @@ export class Renderer {
     const graphOut = this.graph.applySnapshot(audio, dt)
     const mapped: Record<string, number> = { ...mergedBase, ...graphOut }
 
+    stepPointer(this.pointer, dt)
+    // a tap kicks every shader's beat response, not just the composite
+    if (this.pointer.tapped) {
+      this.pointer.tapped = false
+      this.react.kick = Math.max(this.react.kick, 0.8)
+    }
     this.updateReact(audio, mapped.speed ?? 1, dt, renderTime)
     stepStage(this.stage, audio, dt)
     this.frameDt = dt
@@ -780,6 +813,9 @@ export class Renderer {
     set('uDrop', s.drop)
     set('uHueDrift', s.hue)
     set('uSeed', s.seed % 97)
+    const ptr = this.pointer
+    if (loc.uPointer) gl.uniform4f(loc.uPointer, ptr.x, ptr.y, ptr.presence, ptr.hold)
+    if (loc['uRipples[0]']) gl.uniform3fv(loc['uRipples[0]'], ptr.ripples)
 
     gl.activeTexture(gl.TEXTURE4)
     const size = `${res[0]}x${res[1]}`
@@ -878,7 +914,7 @@ export class Renderer {
     }
     r.ringAmp = r.ringStrength * Math.exp(-r.ringAge * 3.5)
     if (this.clock === null) this.clock = time
-    else this.clock += dt * Math.max(0, speed) * (0.55 + 0.9 * r.energy + 0.5 * r.bass + 1.4 * r.kick)
+    else this.clock += dt * Math.max(0, speed) * (0.55 + 0.9 * r.energy + 0.5 * r.bass + 1.4 * r.kick + 1.5 * this.pointer.hold)
   }
 
   private setUniforms(

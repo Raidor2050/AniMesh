@@ -2,6 +2,7 @@ import { useRef, useEffect, useState } from 'react'
 import { useShaderStore, audioDataBridge } from '../state/stores'
 import { initWebGL } from '../core/WebGL'
 import { Renderer } from '../renderer/Renderer'
+import { movePointer, pressPointer, releasePointer } from '../renderer/pointerFx'
 import { SHADER_LIBRARY } from '../shaders/library'
 import { SVG_BACKDROP } from '../shaders/visualLibrary'
 import { getAudioEngine } from '../audio/audioSingleton'
@@ -68,19 +69,44 @@ export function CanvasLayer() {
           if (rendererRef.current && warmed === current.id) warmNeighbors(rendererRef.current, current.id)
         }, 450)
 
-        const handleMouseMove = (e: MouseEvent) => {
-          mouseRef.current = [
-            e.clientX / window.innerWidth,
-            1.0 - e.clientY / window.innerHeight,
-          ]
+        // Pointer events cover mouse, pen and touch. Only presses that land on
+        // the picture itself count, never ones on the controls above it.
+        const uv = (e: PointerEvent): [number, number] => [
+          e.clientX / window.innerWidth,
+          1.0 - e.clientY / window.innerHeight,
+        ]
+        const handleMove = (e: PointerEvent) => {
+          if (!e.isPrimary || !renderer) return
+          mouseRef.current = uv(e)
+          if (e.target === canvas || renderer.pointer.down) movePointer(renderer.pointer, ...mouseRef.current)
+          else renderer.pointer.inside = false
         }
-        window.addEventListener('mousemove', handleMouseMove)
+        const handleDown = (e: PointerEvent) => {
+          if (!renderer || e.target !== canvas) return
+          mouseRef.current = uv(e)
+          pressPointer(renderer.pointer, ...mouseRef.current)
+        }
+        const handleUp = (e: PointerEvent) => {
+          if (renderer && e.isPrimary) releasePointer(renderer.pointer, e.pointerType === 'mouse')
+        }
+        const handleLeave = () => {
+          if (renderer) renderer.pointer.inside = false
+        }
+        window.addEventListener('pointermove', handleMove)
+        window.addEventListener('pointerdown', handleDown)
+        window.addEventListener('pointerup', handleUp)
+        window.addEventListener('pointercancel', handleUp)
+        document.documentElement.addEventListener('pointerleave', handleLeave)
 
         const stop = () => {
           cancelAnimationFrame(animFrame)
           animFrame = 0
           window.removeEventListener('resize', resize)
-          window.removeEventListener('mousemove', handleMouseMove)
+          window.removeEventListener('pointermove', handleMove)
+          window.removeEventListener('pointerdown', handleDown)
+          window.removeEventListener('pointerup', handleUp)
+          window.removeEventListener('pointercancel', handleUp)
+          document.documentElement.removeEventListener('pointerleave', handleLeave)
           if (renderer) {
             renderer.dispose()
             renderer = null
@@ -175,6 +201,8 @@ export function CanvasLayer() {
         width: '100%',
         height: '100%',
         zIndex: 0,
+        // drags play with the visual instead of scrolling or zooming the page
+        touchAction: 'none',
       }}
     />
   )

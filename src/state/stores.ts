@@ -25,16 +25,17 @@ function createDefaultSnapshot(): AudioSnapshot {
   }
 }
 
+export type InspectorTab = 'tune' | 'react' | 'scope'
+
 interface UIStore {
   bootComplete: boolean
   immersive: boolean
   browserOpen: boolean
   creatorOpen: boolean
   commandPaletteOpen: boolean
-  panelsVisible: boolean
+  inspectorTab: InspectorTab | null
   panelTab: 'browser' | 'creator' | null
   reducedMotion: boolean
-  minimizedPanels: string[]
   streamPreset: 'stream' | 'spectrum' | 'bars' | 'oscilloscope' | 'radial' | 'mirror' | 'wavebars' | 'meter' | 'vectorscope'
   perfVisible: boolean
   tutorialOpen: boolean
@@ -47,11 +48,11 @@ interface UIStore {
   toggleBrowser: () => void
   toggleCreator: () => void
   toggleCommandPalette: () => void
-  togglePanelsVisible: () => void
+  toggleInspector: () => void
+  toggleInspectorTab: (tab: InspectorTab) => void
+  setInspectorTab: (tab: InspectorTab | null) => void
   setPanelTab: (tab: 'browser' | 'creator' | null) => void
   setReducedMotion: (v: boolean) => void
-  togglePanelMinimized: (id: string) => void
-  isPanelMinimized: (id: string) => boolean
   setStreamPreset: (preset: UIStore['streamPreset']) => void
   togglePerf: () => void
 }
@@ -60,16 +61,15 @@ const reducedMotionDefault = typeof window !== 'undefined'
   ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
   : false
 
-export const useUIStore = create<UIStore>((set, get) => ({
+export const useUIStore = create<UIStore>((set) => ({
   bootComplete: false,
   immersive: false,
   browserOpen: false,
   creatorOpen: false,
   commandPaletteOpen: false,
-  panelsVisible: true,
+  inspectorTab: null,
   panelTab: null,
   reducedMotion: reducedMotionDefault,
-  minimizedPanels: [],
   streamPreset: 'stream',
   perfVisible: false,
   tutorialOpen: false,
@@ -81,24 +81,11 @@ export const useUIStore = create<UIStore>((set, get) => ({
   toggleBrowser: () => set((s) => ({ browserOpen: !s.browserOpen, creatorOpen: false, panelTab: s.browserOpen ? null : 'browser' })),
   toggleCreator: () => set((s) => ({ creatorOpen: !s.creatorOpen, browserOpen: false, panelTab: s.creatorOpen ? null : 'creator' })),
   toggleCommandPalette: () => set((s) => ({ commandPaletteOpen: !s.commandPaletteOpen })),
-  togglePanelsVisible: () => set((s) => {
-    const panelsVisible = !s.panelsVisible
-    // Show right panels: also un-minimize the parameter + EQ mapping boxes so
-    // they are actually visible again after being toggled back on.
-    const minimizedPanels = panelsVisible
-      ? s.minimizedPanels.filter(id => id !== 'params' && id !== 'eq')
-      : s.minimizedPanels
-    return { panelsVisible, minimizedPanels }
-  }),
+  toggleInspector: () => set((s) => ({ inspectorTab: s.inspectorTab ? null : 'tune' })),
+  toggleInspectorTab: (tab) => set((s) => ({ inspectorTab: s.inspectorTab === tab ? null : tab })),
+  setInspectorTab: (inspectorTab) => set({ inspectorTab }),
   setPanelTab: (tab) => set({ panelTab: tab }),
   setReducedMotion: (v) => set({ reducedMotion: v }),
-  togglePanelMinimized: (id) => set((s) => {
-    const minimized = s.minimizedPanels.includes(id)
-      ? s.minimizedPanels.filter(p => p !== id)
-      : [...s.minimizedPanels, id]
-    return { minimizedPanels: minimized }
-  }),
-  isPanelMinimized: (id) => get().minimizedPanels.includes(id),
   setStreamPreset: (streamPreset) => set({ streamPreset }),
   togglePerf: () => set((s) => ({ perfVisible: !s.perfVisible })),
 }))

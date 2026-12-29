@@ -107,6 +107,7 @@ function VisualCard({ visual, isActive, isFav, onSelect, onToggleFavorite }: {
     // A div, not a <button>: the favorite star inside is itself a button.
     <div
       role="button"
+      className="library-card"
       tabIndex={0}
       onClick={onSelect}
       onKeyDown={e => {
@@ -440,7 +441,6 @@ export function LeftPanel() {
             width: 340, maxWidth: '85vw',
             zIndex: 25,
             background: colors.surface.panel,
-            backdropFilter: 'blur(32px) saturate(1.2)',
             borderRight: `1px solid ${colors.surface.secondary}`,
             display: 'flex', flexDirection: 'column',
             overflow: 'hidden',

@@ -4,10 +4,9 @@ import { motion, AnimatePresence } from 'motion/react'
 import { connectAudio } from '../audio/audioSingleton'
 import type { AudioSourceType } from '../audio/AudioEngine'
 import { useAudioStore } from '../state/stores'
-import { MinimizedChips } from './MinimizedChips'
 import { colors, typography, spacing, radii } from '../ui/tokens'
 
-export function AudioInitBar() {
+export function AudioInitBar({ docked = false }: { docked?: boolean }) {
   const [show, setShow] = useState(false)
   const [connecting, setConnecting] = useState(false)
   const [status, setStatus] = useState<{ type: 'success' | 'error'; msg: string } | null>(null)
@@ -88,16 +87,17 @@ export function AudioInitBar() {
 
   // Dock to the bottom-right corner so the audio cluster stays clear of the
   // centered immersive nav (PREV/RANDOM/NEXT/AUTO) and other bottom chrome.
-  const cornerDock: CSSProperties = {
-    position: 'absolute', right: 16, bottom: 16, zIndex: 19, pointerEvents: 'none',
-    display: 'flex', flexDirection: 'column', alignItems: 'flex-end',
-  }
+  const cornerDock: CSSProperties = docked
+    ? { display: 'flex' }
+    : {
+        position: 'absolute', right: 16, bottom: 16, zIndex: 19, pointerEvents: 'none',
+        display: 'flex', flexDirection: 'column', alignItems: 'flex-end',
+      }
 
   // Compact mode: show source badge when connected
   if (!show && sourceType !== 'none') {
     return (
       <div style={cornerDock}>
-        <MinimizedChips />
         <motion.button
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
@@ -145,7 +145,6 @@ export function AudioInitBar() {
   if (!show && sourceType === 'none') {
     return (
       <div style={cornerDock}>
-        <MinimizedChips />
         <motion.button
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
@@ -199,8 +198,9 @@ export function AudioInitBar() {
   ]
 
   return (
-    <div style={cornerDock}>
-    <MinimizedChips />
+    <div style={docked
+      ? { position: 'absolute', left: 0, right: 0, bottom: 'calc(100% + 10px)', display: 'flex', justifyContent: 'center' }
+      : cornerDock}>
     <motion.div
       initial={{ opacity: 0, y: 12, scale: 0.96 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -214,7 +214,7 @@ export function AudioInitBar() {
         backdropFilter: 'blur(24px) saturate(1.1)',
         boxShadow: '0 16px 48px rgba(0,0,0,0.5)',
         overflow: 'hidden',
-        minWidth: 320,
+        width: 'min(360px, calc(100vw - 20px))',
       }}
     >
       {/* Source buttons */}

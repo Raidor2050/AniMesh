@@ -2,7 +2,6 @@ import { useRef, useEffect, useCallback, useState } from 'react'
 import { audioDataBridge, useAudioStore, useUIStore } from '../state/stores'
 import { AudioSnapshot } from '../utils/types'
 import { colors, radii, typography, spacing } from '../ui/tokens'
-import { useDraggable } from '../hooks/useDraggable'
 import { motion } from 'motion/react'
 
 const BAND_KEYS = ['sub', 'bass', 'lowMid', 'mid', 'highMid', 'treble'] as const
@@ -27,11 +26,6 @@ const BAND_COUNT = 6
 const PAD_TOP = 12
 const PAD_BOT = 12
 
-const STREAM_MIN_W = 240
-const STREAM_MIN_H = 360
-const RESIZE_MIN_W = 160
-const RESIZE_MIN_H = 120
-const HANDLE = 10
 
 const PRESETS = [
   { id: 'stream' as const, label: 'Stream' },
@@ -56,34 +50,12 @@ export function StreamGraph() {
   const sourceType = useAudioStore(s => s.sourceType)
   const streamPreset = useUIStore(s => s.streamPreset)
   const setStreamPreset = useUIStore(s => s.setStreamPreset)
-  const isMinimized = useUIStore(s => s.minimizedPanels.includes('stream'))
-  const togglePanelMinimized = useUIStore(s => s.togglePanelMinimized)
-  const immersive = useUIStore(s => s.immersive)
-  const bootComplete = useUIStore(s => s.bootComplete)
 
   const peakHoldRef = useRef<Float32Array>(new Float32Array(SPECTRUM_BAR_COUNT))
   const peakDecayRef = useRef<Float32Array>(new Float32Array(SPECTRUM_BAR_COUNT))
   const meterHoldRef = useRef<Float32Array>(new Float32Array(2))
   const viewMenuRef = useRef<HTMLDivElement>(null)
-  const rootElemRef = useRef<HTMLDivElement | null>(null)
-  const sizeRef = useRef({ w: STREAM_MIN_W, h: STREAM_MIN_H })
-  const resizeStartRef = useRef<{
-    dir: string
-    startX: number
-    startY: number
-    startW: number
-    startH: number
-    startLeft: number
-    startTop: number
-  } | null>(null)
-  const resizeHandleRef = useRef<HTMLElement | null>(null)
   const [viewMenuOpen, setViewMenuOpen] = useState(false)
-  const [size, setSize] = useState({ w: STREAM_MIN_W, h: STREAM_MIN_H })
-
-  useEffect(() => {
-    sizeRef.current = size
-  }, [size])
-
   const currentPreset = PRESETS.find(p => p.id === streamPreset) ?? PRESETS[0]
 
   // Close the view menu on outside click (panels are draggable — stay put on drag).
@@ -96,106 +68,6 @@ export function StreamGraph() {
     document.addEventListener('mousedown', handler)
     return () => document.removeEventListener('mousedown', handler)
   }, [viewMenuOpen])
-
-  const { isDragging, containerRef, dragProps, setPosition } = useDraggable({
-    initialX: typeof window !== 'undefined' ? window.innerWidth - 252 : 800,
-    initialY: 52,
-    bounds: { left: 0, top: 48, right: 0, bottom: 0 },
-  })
-
-  // Single ref used by both the drag hook and local resize handling.
-  const rootRef = useCallback((node: HTMLDivElement | null) => {
-    containerRef(node)
-    rootElemRef.current = node
-  }, [containerRef])
-
-  const startResize = (dir: string) => (e: React.PointerEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    // Capture on the handle itself so move/up fire on the element that owns the
-    // handlers — capturing on the root would redirect events away from them.
-    const handle = e.currentTarget as HTMLElement
-    handle.setPointerCapture(e.pointerId)
-    resizeHandleRef.current = handle
-    const el = rootElemRef.current
-    if (!el) return
-    resizeStartRef.current = {
-      dir,
-      startX: e.clientX,
-      startY: e.clientY,
-      startW: sizeRef.current.w,
-      startH: sizeRef.current.h,
-      startLeft: parseFloat(el.style.left) || 0,
-      startTop: parseFloat(el.style.top) || 0,
-    }
-  }
-
-  const moveResize = (e: React.PointerEvent) => {
-    const r = resizeStartRef.current
-    if (!r) return
-    const el = rootElemRef.current
-    if (!el) return
-    const dx = e.clientX - r.startX
-    const dy = e.clientY - r.startY
-    const vw = window.innerWidth
-    const vh = window.innerHeight
-
-    let w = r.startW
-    let h = r.startH
-    let left = r.startLeft
-    let top = r.startTop
-
-    if (r.dir.includes('w')) {
-      // Can't grow past the left viewport edge (anchors the east edge).
-      const maxW = Math.max(RESIZE_MIN_W, r.startW + r.startLeft)
-      w = Math.min(Math.max(r.startW - dx, RESIZE_MIN_W), maxW)
-      left = r.startLeft + (r.startW - w) // keep the east edge anchored
-    } else if (r.dir.includes('e')) {
-      w = Math.min(Math.max(r.startW + dx, RESIZE_MIN_W), vw - r.startLeft)
-    }
-    if (r.dir.includes('n')) {
-      // Can't grow past the top of the viewport (anchors the south edge).
-      const maxH = Math.max(RESIZE_MIN_H, r.startH + r.startTop)
-      h = Math.min(Math.max(r.startH - dy, RESIZE_MIN_H), maxH)
-      top = r.startTop + (r.startH - h) // keep the south edge anchored
-    } else if (r.dir.includes('s')) {
-      h = Math.min(Math.max(r.startH + dy, RESIZE_MIN_H), vh - r.startTop)
-    }
-
-    // Mutate the live ref + DOM directly — no React re-renders mid-drag, so the
-    // resize stays smooth while the rAF canvas loop holds the frame budget.
-    sizeRef.current = { w, h }
-    el.style.width = `${w}px`
-    el.style.height = `${h}px`
-    el.style.left = `${left}px`
-    el.style.top = `${top}px`
-  }
-
-  const endResize = (e: React.PointerEvent) => {
-    if (!resizeStartRef.current) return
-    const handle = resizeHandleRef.current
-    if (handle) { try { handle.releasePointerCapture(e.pointerId) } catch { /* noop */ } }
-    resizeHandleRef.current = null
-    resizeStartRef.current = null
-    const el = rootElemRef.current
-    if (el) {
-      const x = parseFloat(el.style.left) || 0
-      const y = parseFloat(el.style.top) || 0
-      setPosition(x, y)
-    }
-    setSize({ ...sizeRef.current })
-  }
-
-  const RESIZE_HANDLES: { dir: string; inset: React.CSSProperties; cursor: string }[] = [
-    { dir: 'nw', inset: { top: 0, left: 0, width: HANDLE, height: HANDLE }, cursor: 'nwse-resize' },
-    { dir: 'n', inset: { top: 0, left: HANDLE, right: HANDLE, height: HANDLE }, cursor: 'ns-resize' },
-    { dir: 'ne', inset: { top: 0, right: 0, width: HANDLE, height: HANDLE }, cursor: 'nesw-resize' },
-    { dir: 'e', inset: { top: HANDLE, right: 0, bottom: HANDLE, width: HANDLE }, cursor: 'ew-resize' },
-    { dir: 'se', inset: { bottom: 0, right: 0, width: HANDLE, height: HANDLE }, cursor: 'nwse-resize' },
-    { dir: 's', inset: { bottom: 0, left: HANDLE, right: HANDLE, height: HANDLE }, cursor: 'ns-resize' },
-    { dir: 'sw', inset: { bottom: 0, left: 0, width: HANDLE, height: HANDLE }, cursor: 'nesw-resize' },
-    { dir: 'w', inset: { top: HANDLE, left: 0, bottom: HANDLE, width: HANDLE }, cursor: 'ew-resize' },
-  ]
 
   const render = useCallback((timestamp: number) => {
     const canvas = canvasRef.current
@@ -718,40 +590,13 @@ export function StreamGraph() {
     ctx.stroke()
   }
 
-  const hidden = !bootComplete || immersive || isMinimized
-
   useEffect(() => {
-    if (hidden) return
     animRef.current = requestAnimationFrame(render)
     return () => cancelAnimationFrame(animRef.current)
-  }, [render, hidden])
-
-  if (hidden) return null
+  }, [render])
 
   return (
-    <motion.div
-      ref={rootRef}
-      {...dragProps}
-      initial={{ x: 20, opacity: 0 }}
-      animate={{ x: 0, opacity: 1 }}
-      exit={{ x: 20, opacity: 0 }}
-      transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-      style={{
-        position: 'absolute',
-        width: size.w,
-        height: size.h,
-        zIndex: 15,
-        display: 'flex',
-        flexDirection: 'column',
-        background: colors.surface.panel,
-        backdropFilter: 'blur(24px) saturate(1.1)',
-        border: `1px solid ${colors.surface.secondary}`,
-        borderRadius: radii.lg,
-        overflow: 'hidden',
-        cursor: isDragging ? 'grabbing' : undefined,
-        userSelect: isDragging ? 'none' : undefined,
-      }}
-    >
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
       {/* Header */}
       <div
         style={{
@@ -760,8 +605,6 @@ export function StreamGraph() {
           alignItems: 'center',
           justifyContent: 'space-between',
           borderBottom: `1px solid ${colors.surface.secondary}`,
-          cursor: isDragging ? 'grabbing' : 'pointer',
-          touchAction: 'none',
           flexShrink: 0,
         }}
       >
@@ -879,29 +722,6 @@ export function StreamGraph() {
             )}
           </div>
         </div>
-        <button
-          onClick={(e) => {
-            e.stopPropagation()
-            togglePanelMinimized('stream')
-          }}
-          aria-label="Minimize stream"
-          title="Minimize"
-          style={{
-            width: 18, height: 18,
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            background: 'transparent',
-            border: 'none',
-            borderRadius: radii.xs,
-            color: colors.text.disabled,
-            fontSize: 13,
-            lineHeight: 1,
-            cursor: 'pointer',
-            flexShrink: 0,
-            marginLeft: 4,
-          }}
-          onMouseEnter={e => { e.currentTarget.style.color = colors.text.secondary }}
-          onMouseLeave={e => { e.currentTarget.style.color = colors.text.disabled }}
-        >−</button>
       </div>
 
       {/* Canvas container */}
@@ -943,35 +763,6 @@ export function StreamGraph() {
           ))}
         </div>
       )}
-    {/* Resize handles: drag any edge or corner */}
-      {RESIZE_HANDLES.map(h => (
-        <div
-          key={h.dir}
-          onPointerDown={startResize(h.dir)}
-          onPointerMove={moveResize}
-          onPointerUp={endResize}
-          onPointerCancel={endResize}
-          title={`Resize (${h.dir})`}
-          style={{
-            position: 'absolute',
-            ...h.inset,
-            cursor: h.cursor,
-            pointerEvents: 'auto',
-            touchAction: 'none',
-            zIndex: 8,
-          }}
-        />
-      ))}
-      {/* Corner grip affordance (south-east) */}
-      <div style={{
-        position: 'absolute', bottom: 3, right: 4,
-        width: 8, height: 8,
-        pointerEvents: 'none',
-        opacity: 0.35,
-        background:
-          'linear-gradient(135deg, transparent 40%, rgba(255,255,255,0.55) 42%, rgba(255,255,255,0.55) 50%, transparent 52%),' +
-          'linear-gradient(135deg, transparent 60%, rgba(255,255,255,0.4) 62%, rgba(255,255,255,0.4) 70%, transparent 72%)',
-      }} />
-    </motion.div>
+    </div>
   )
 }
