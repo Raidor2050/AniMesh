@@ -3,6 +3,7 @@ import { AudioSnapshot, ShaderDefinition, AudioMapping } from '../utils/types'
 import { FeatureGraph, DEFAULT_PROFILE, legacyToRoutes, Route, ParamRanges, MACRO_IDS } from '../mappings/featureGraph'
 import { audioDataBridge, useUIStore } from '../state/stores'
 import { ProgramCache } from './programCache'
+import { createStageState, stepStage } from './stageFx'
 import { stepAdaptive, createAdaptiveState, AdaptiveState } from './adaptive'
 
 /** Stable id for an audio mapping, shared with the EQ Mapping panel toggle. */
@@ -45,8 +46,9 @@ void main() {
 }`
 
 // Final grade + universal music response. Runs after every shader, so all of
-// them share the same kick punch, shockwave, chromatic split, bloom pump and
-// hue-preserving highlight rolloff. uReact = 0 under reduced motion.
+// them share the same camera moves, spectrum ripple, kick punch, shockwave,
+// sparks, echo trails and hue-preserving highlight rolloff. uFx (the Motion
+// macro) scales the choreography; uReact = 0 under reduced motion.
 const COMPOSITE_FRAG = `#version 300 es
 precision highp float;
 in vec2 vUv;
@@ -67,6 +69,18 @@ uniform float uRingAge;
 uniform float uRingAmp;
 uniform float uReact;
 uniform vec2 uResolution;
+uniform sampler2D uLast;
+uniform sampler2D uAudio;
+uniform float uFx;
+uniform float uAngle;
+uniform float uSway;
+uniform float uMove;
+uniform float uMoveAmt;
+uniform float uSegments;
+uniform float uDrop;
+uniform float uTrail;
+uniform float uHueDrift;
+uniform float uSeed;
 out vec4 fragColor;
 mat3 hueRotate(float a) {
   float c = cos(a), s = sin(a);
@@ -75,30 +89,61 @@ mat3 hueRotate(float a) {
   mat3 b3 = mat3(0.168,-0.328,1.250, 0.330,0.035,-1.050, -0.497,0.292,-0.203);
   return m3 + c*a3 + s*b3;
 }
+mat2 rot(float a) { float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
+// mirrored repeat, so camera moves never expose an edge
+vec2 mirrorUv(vec2 uv) { return 1.0 - abs(1.0 - mod(uv, 2.0)); }
+vec2 moveWarp(vec2 q) {
+  float r = length(q);
+  if (uMove < 1.5) {
+    float seg = 6.28318 / max(uSegments, 3.0);
+    float a = abs(mod(atan(q.y, q.x) + uSway * 0.5, seg) - seg * 0.5);
+    return vec2(cos(a), sin(a)) * r;
+  }
+  if (uMove < 2.5) return rot((1.0 - smoothstep(0.0, 0.9, r)) * 3.0 * sin(uSway * 1.3)) * q;
+  if (uMove < 3.5) return rot(uSway * 0.35) * (abs(rot(uSway * 0.2) * q) - 0.18);
+  float t = abs(fract(log(max(r, 0.02)) * 0.9 - uSway * 0.45) * 2.0 - 1.0);
+  return q / max(r, 0.02) * (0.08 + 0.44 * t);
+}
 void main() {
+  float fx = uFx * uReact;
   vec2 asp = uResolution / max(min(uResolution.x, uResolution.y), 1.0);
   vec2 p = vUv - 0.5;
   // kick punch (zooms inward only, so edges never smear)
   p *= (1.0 - 0.045 * uKick * uReact) / max(uZoom, 1.0);
+  // camera: beat-kicked spin and a slow drifting sway
+  vec2 q = rot(uAngle * fx) * (p * asp) * (1.0 - 0.06 * fx);
+  q += vec2(sin(uSway * 0.9), cos(uSway * 0.7)) * 0.018 * fx;
+  // the live spectrum ripples the picture outward from the centre
+  float rad = length(q);
+  float bin = abs(atan(q.x, q.y)) / 3.14159;
+  float spec = texture(uAudio, vec2(0.01 + bin * bin * 0.6, 0.25)).r;
+  q *= 1.0 - fx * 0.10 * spec * spec * smoothstep(0.02, 0.4, rad);
+  p = q / asp;
   // beat shockwave
-  vec2 q = p * asp;
   float d = length(q);
   float band = (d - uRingAge * 1.5) * 12.0;
   float wave = exp(-band * band) * uRingAmp * uReact;
-  p -= (q / max(d, 1e-4)) / asp * wave * 0.022;
-  vec2 uv = p + 0.5;
+  p -= (q / max(d, 1e-4)) / asp * wave * (0.022 + 0.03 * fx);
+  vec2 uv = mirrorUv(p + 0.5);
   // chromatic split: highs shimmer, kicks tear
   vec2 off = p * (0.006 * uTrebleLevel + 0.014 * uKick) * uReact;
   vec3 color = vec3(texture(uScene, uv + off).r, texture(uScene, uv).g, texture(uScene, uv - off).b);
   if (any(isnan(color)) || any(isinf(color))) color = vec3(0.0);
   color = max(color, vec3(0.0));
   vec3 bloom = texture(uBloom, uv).rgb;
+  // phrase move: kaleidoscope, swirl, mirror quad or tunnel
+  float amt = uMoveAmt * min(fx, 1.0);
+  if (amt > 0.001) {
+    vec2 mv = mirrorUv(moveWarp(p * asp) / asp + 0.5);
+    color = mix(color, max(texture(uScene, mv).rgb, vec3(0.0)), amt);
+    bloom = mix(bloom, texture(uBloom, mv).rgb, amt);
+  }
   color += bloom * uBloomStrength * (0.55 + 0.9 * uKick * uReact + 0.3 * uBassLevel * uReact);
   color += vec3(wave) * 0.10 * (0.3 + color);
   // user grading (sliders and audio routes), applied exactly once
   float exposure = clamp(sqrt(max(uBrightness * uIntensity, 0.0)), 0.0, 1.8);
   color *= exposure * (1.04 + (0.22 * uKick + 0.10 * uEnergy + 0.08 * uTrebleLevel - 0.08) * uReact);
-  color = max(hueRotate(uHueShift) * color, vec3(0.0));
+  color = max(hueRotate(uHueShift + uHueDrift * fx) * color, vec3(0.0));
   float gray = dot(color, vec3(0.299, 0.587, 0.114));
   color = max(mix(vec3(gray), color, uSaturation * 1.08), vec3(0.0));
   // hue-preserving shoulder: hot areas keep their colour instead of going white
@@ -110,6 +155,29 @@ void main() {
   // soft contrast and vignette that opens up on the kick
   color = mix(color, color * color * (3.0 - 2.0 * color), 0.22);
   color *= 1.0 - 0.30 * smoothstep(0.35, 1.05, length(vUv - 0.5) * 1.3) * (1.0 - 0.6 * uKick);
+  // sparks thrown out by each beat
+  float age = uRingAge;
+  if (fx > 0.0 && age < 0.7 && uRingAmp > 0.01) {
+    vec2 sp = (vUv - 0.5) * asp;
+    float cell = floor((atan(sp.y, sp.x) / 6.28318 + 0.5) * 48.0);
+    float h = fract(sin(cell * 91.7 + uSeed * 13.1) * 43758.5453);
+    float h2 = fract(h * 57.31);
+    float a = ((cell + 0.2 + 0.6 * h2) / 48.0 - 0.5) * 6.28318;
+    vec2 pos = vec2(cos(a), sin(a)) * (0.08 + age * (0.5 + 0.9 * h));
+    float spark = exp(-dot(sp - pos, sp - pos) * 26000.0) * step(0.45, h2) * (1.0 - age / 0.7);
+    vec3 tint = 0.55 + 0.45 * cos(6.28318 * (h + uHueDrift * 0.15 + vec3(0.0, 0.33, 0.67)));
+    color += tint * spark * 1.6 * fx;
+  }
+  // drop: one tinted bloom of light (rate limited in stageFx)
+  color += (0.5 + 0.5 * cos(uHueDrift + vec3(0.0, 2.1, 4.2))) * uDrop * 0.22 * fx * (0.25 + color);
+  // echo trails: bright shapes leave rainbow tails that spiral outward.
+  // max() never exceeds its inputs, so the feedback cannot blow out.
+  if (uTrail > 0.0 && fx > 0.0) {
+    vec2 tp = rot(0.012 * sin(uSway) + 0.008) * ((vUv - 0.5) * asp) * (0.975 - 0.02 * uKick);
+    vec3 last = texture(uLast, tp / asp + 0.5).rgb;
+    last = clamp(hueRotate(0.07) * last, 0.0, 1.0) * uTrail * min(fx, 1.0);
+    color = max(color, last - 2.0 / 255.0);
+  }
   color += (fract(sin(dot(gl_FragCoord.xy + uTime, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
   fragColor = vec4(color, 1.0);
 }`
@@ -143,7 +211,8 @@ void main() {
 
 const COMPOSITE_UNIFORMS = [
   'uScene', 'uBloom', 'uBloomStrength', 'uSaturation', 'uBrightness', 'uIntensity', 'uHueShift', 'uZoom',
-  'uTime', 'uKick', 'uBassLevel', 'uTrebleLevel', 'uEnergy', 'uRingAge', 'uRingAmp', 'uReact', 'uResolution',
+  'uTime', 'uKick', 'uBassLevel', 'uTrebleLevel', 'uEnergy', 'uRingAge', 'uRingAmp', 'uReact', 'uResolution', 'uLast', 'uAudio', 'uFx', 'uAngle', 'uSway', 'uMove',
+  'uMoveAmt', 'uSegments', 'uDrop', 'uTrail', 'uHueDrift', 'uSeed',
 ]
 
 // Audio routes into these are damped for built-in shader mappings: a raw bass
@@ -204,6 +273,11 @@ export class Renderer {
   private audioBytes = new Uint8Array(1024)
 
   private clock: number | null = null
+  private stage = createStageState()
+  // previous composited frame, for echo trails
+  private lastTex: WebGLTexture | null = null
+  private lastSize = ''
+  private frameDt = 1 / 60
   private react = { kick: 0, bass: 0, treble: 0, energy: 0, ringAge: 10, ringAmp: 0, ringStrength: 0 }
 
   private dpr = 1
@@ -507,6 +581,8 @@ export class Renderer {
     const mapped: Record<string, number> = { ...mergedBase, ...graphOut }
 
     this.updateReact(audio, mapped.speed ?? 1, dt, renderTime)
+    stepStage(this.stage, audio, dt)
+    this.frameDt = dt
     const animTime = reducedMotion ? renderTime : this.clock!
     // With the post pipeline up, grading happens once in the composite and speed
     // is already folded into the clock, so shaders see neutral values.
@@ -515,7 +591,7 @@ export class Renderer {
       : mapped
 
     gl.bindVertexArray(this.vao)
-    if (this.uniforms.has('uAudio') || this.transition?.fromUniforms.has('uAudio')) this.uploadAudio(audio)
+    if (this.hasPostFx || this.uniforms.has('uAudio')) this.uploadAudio(audio)
 
     if (this.hasPostFx && this.fboA && this.fboB && this.fboC && this.bloomProgram && this.blendProgram && this.compositeProgram && this.bloomLocs && this.blendLocs && this.compositeLocs) {
       if (this.transition && this.program && this.transition.from !== this.program) {
@@ -693,7 +769,35 @@ export class Renderer {
     set('uRingAge', this.react.ringAge)
     set('uRingAmp', this.react.ringAmp)
     set('uReact', reducedMotion ? 0 : 1)
+
+    const s = this.stage
+    set('uFx', Math.max(0, Math.min(1, audioDataBridge.macros.uMacroMotion ?? 1)))
+    set('uAngle', s.angle)
+    set('uSway', s.sway)
+    set('uMove', s.move)
+    set('uMoveAmt', s.moveAmt)
+    set('uSegments', s.segments)
+    set('uDrop', s.drop)
+    set('uHueDrift', s.hue)
+    set('uSeed', s.seed % 97)
+
+    gl.activeTexture(gl.TEXTURE4)
+    const size = `${res[0]}x${res[1]}`
+    const fresh = !this.lastTex || this.lastSize !== size
+    if (!this.lastTex) this.lastTex = this.makeTexture()
+    gl.bindTexture(gl.TEXTURE_2D, this.lastTex)
+    if (fresh) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, res[0], res[1], 0, gl.RGB, gl.UNSIGNED_BYTE, null)
+      this.lastSize = size
+    }
+    if (loc.uLast) gl.uniform1i(loc.uLast, 4)
+    if (loc.uAudio) gl.uniform1i(loc.uAudio, 3)
+    // decay is defined per 60 Hz frame
+    set('uTrail', fresh || reducedMotion ? 0 : Math.pow(s.trail, this.frameDt * 60))
+
     gl.drawArrays(gl.TRIANGLES, 0, 6)
+    gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, res[0], res[1])
+    gl.activeTexture(gl.TEXTURE0)
   }
 
   /**
@@ -948,6 +1052,7 @@ export class Renderer {
     for (const q of this.timingQueries) gl.deleteQuery(q)
     if (this.feedbackTex) gl.deleteTexture(this.feedbackTex)
     if (this.audioTex) gl.deleteTexture(this.audioTex)
+    if (this.lastTex) gl.deleteTexture(this.lastTex)
     this.timingQueries = []
     disposeFBO(gl, this.fboA)
     disposeFBO(gl, this.fboB)
