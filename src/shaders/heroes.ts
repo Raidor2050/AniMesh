@@ -192,7 +192,7 @@ export const HERO_SHADERS: ShaderDefinition[] = [
       float core = 1.0 - smoothstep(0.05, 0.32, d);
       float link = smoothstep(0.36, 0.22, d);
       vec3 col = iqp(d * 3.0 + uTime * 0.12 * speed + uBass * 1.5, vec3(0.5), vec3(0.5), vec3(1.0), vec3(0.1, 0.3, 0.55));
-      col = mix(col, vec3(1.0), link * 0.6);
+      col = mix(col, col * col * 1.8, link * 0.7);
       col *= (0.35 + core) * intensity * brightness;
       col += vec3(0.5, 0.8, 1.0) * smoothstep(0.06, 0.0, abs(d - 0.24 - 0.1 * uBeat * intensity * 2.0)) * beatFlash(1.5);
       fragColor = vec4(col, 1.0);
@@ -221,7 +221,6 @@ export const HERO_SHADERS: ShaderDefinition[] = [
     {{chunk:beatFlash}}
     void main() {
       vec2 uv = (gl_FragCoord.xy - 0.5*uResolution) / min(uResolution.x, uResolution.y);
-      uv.x *= (uResolution.x / uResolution.y);
       vec2 p = warp(uv * vec2(2.6, 1.0), uTime * 0.1 * speed);
       p.x += uTime * 0.05 * speed;
       float a = smoothstep(0.9, 0.15, abs(p.y - 0.55 * sin(p.x * 2.0 + uTime * 0.3 * speed + uBass * 2.0)));
@@ -230,7 +229,7 @@ export const HERO_SHADERS: ShaderDefinition[] = [
       vec3 col = mix(vec3(0.1, 0.5, 0.9), vec3(0.2, 1.0, 0.7), n) * a;
       col += vec3(0.8, 0.25, 1.0) * b * 0.7;
       col *= intensity * brightness * (0.6 + uVolume * 0.5) * vig(uv * 1.3);
-      col += vec3(1.0) * beatFlash(4.0) * 0.25;
+      col += (col + vec3(0.05)) * beatFlash(4.0) * 0.25 * 1.6;
       fragColor = vec4(col, 1.0);
     }
     `,
@@ -266,7 +265,7 @@ export const HERO_SHADERS: ShaderDefinition[] = [
       vec3 col = iqp(g + uTime * 0.04 * speed + uBass * 0.7, vec3(0.5), vec3(0.5), vec3(1.0), vec3(0.15, 0.4, 0.62));
       col *= (0.4 + ring * 0.6) * intensity * brightness * smoothstep(0.0, 0.6, r);
       col *= vig(uv);
-      col += vec3(1.0) * beatFlash(3.0) * 0.3;
+      col += (col + vec3(0.05)) * beatFlash(3.0) * 0.3 * 1.6;
       fragColor = vec4(col, 1.0);
     }
     `,

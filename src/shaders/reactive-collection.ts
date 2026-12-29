@@ -40,7 +40,7 @@ const HDR = [
   'float fbm(vec2 p){float f=0.0;float a=0.5;for(int i=0;i<5;i++){f+=a*noise(p);p*=2.01;a*=0.5;}return f;}',
   'vec3 pal(float u,float h){u+=h+uSpectralCentroid*0.35;return 0.5+0.5*cos(6.28318*(vec3(1.0,0.7,0.4)*u+vec3(0.0,0.12,0.2)));}',
   'vec3 pal2(float u,float h){u+=h+uBass*0.2;float r=sin(u*6.28)*0.5+0.5;float g=sin(u*6.28+2.1)*0.5+0.5;float b=sin(u*6.28+4.2)*0.5+0.5;return vec3(r,g,b);}',
-  'float beatGate(float k){return pow(max(0.0,sin(fract(uTime*uBPM/60.0*k)*3.14159)),2.0);}',
+  'float beatGate(float k){return pow(1.0-clamp(uBeatPhase,0.0,1.0),2.0)*k*2.0;}',
   '',
 ].join('\n')
 
@@ -67,8 +67,9 @@ function P(extra: string[]): string {
 
 // Epilogue — intensity/beat envelope, brightness, hue shift, floor.
 const E = [
-  '  col=mix(col,vec3(1.0,0.7,0.5)*col+pal(t*0.1,0.0)*col*0.3,1.0);',
-  '  col*=intensity*(0.6+0.6*beat*0.7);',
+  '  col=mix(col,col*col*(0.35+0.9*pal(t*0.07+length(uv)*0.35,0.0)),0.4);',
+  '  col+=col*pal(length(uv)*0.8-t*0.1,0.3)*(mid*0.35+treb*0.25);',
+  '  col*=intensity*(1.05+0.4*beat+0.25*bass+0.15*treb);',
   '  col*=brightness;',
   '  col=max(col,vec3(0.008));',
   '  fragColor=vec4(col,1.0);',
@@ -85,7 +86,7 @@ const BASE: Param[] = [
 ]
 
 const A_BASE: M[] = [
-  { signal: 'bass', param: 'scale', amount: 0.4, curve: 'log' },
+  { signal: 'bass', param: 'scale', amount: 0.25, curve: 'log' },
   { signal: 'beat', param: 'intensity', amount: 0.45, curve: 'linear' },
   { signal: 'mid', param: 'hueShift', amount: 0.3, curve: 'linear' },
   { signal: 'treble', param: 'brightness', amount: 0.25, curve: 'linear' },

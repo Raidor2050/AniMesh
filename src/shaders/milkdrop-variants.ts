@@ -1,7 +1,9 @@
-// Deterministic per-index GLSL variant builder for the MilkDrop preset set.
-// The 120 presets previously shared one adapter fragment; each now gets a
-// unique body assembled from distinct domain/wave/color/post blocks plus a
-// per-index seed constant, guaranteeing 120 textually-unique fragments.
+// Deterministic per-index GLSL builder for the MilkDrop preset set.
+//
+// MilkDrop's look comes from frame feedback: each frame warps and fades the
+// previous one (uPrev) and draws the live waveform/spectrum (uAudio) on top.
+// Every preset combines one feedback motion, one wave shape and one palette,
+// plus a per-index seed, so all fragments are textually unique.
 export const MILKDROP_HEADER = `#version 300 es
 precision highp float;
 uniform float uTime;
@@ -38,127 +40,112 @@ uniform float mdObSize;
 uniform float mdObAlpha;
 uniform float mdIbSize;
 uniform float mdIbAlpha;
+uniform sampler2D uPrev;
+uniform sampler2D uAudio;
 out vec4 fragColor;
 
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float noise(vec2 p){vec2 i=floor(p);vec2 f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
-float fbm(vec2 p){float f=0.0;float a=0.5;for(int i=0;i<5;i++){f+=a*noise(p);p*=2.01;a*=0.5;}return f;}
-
-vec3 pal(float t){return 0.5+0.5*cos(6.28318*(vec3(1.0,0.7,0.4)*t+vec3(0.0,0.15,0.2)));}
+float spec(float x){return texture(uAudio,vec2(clamp(x,0.0,1.0),0.25)).r;}
+// Without an audio texture (thumbnails) fall back to a gentle synthetic wave.
+float wave(float x){float w=texture(uAudio,vec2(fract(x),0.75)).r;return w==0.0?0.3*sin(x*25.0+uTime*3.0):w*2.0-1.0;}
+float glow(float d,float w){float g=w/(abs(d)+w);return g*g;}
 `
 
-const DOMAIN_SWIRL = `  { float r2=length(uv);
-    float ang=(t*0.03+bass*0.05)*r2;
-    uv*=mdZoom;
-    uv=mat2(cos(ang),-sin(ang),sin(ang),cos(ang))*uv;
-    uv*=1.0/(0.2+r2*0.4); }`
+const MOTION_SWIRL = `  { float a=(0.018+0.05*mdRot*0.15)*(1.0-r)+0.012*bass;
+    p=mat2(cos(a),-sin(a),sin(a),cos(a))*p*(zoomStep-0.008); }`
 
-const DOMAIN_TUNNEL = `  { float r2=length(uv);
-    uv*=mdZoom*(0.35+r2);
-    float ang=1.0/(0.05+r2)*(t*0.02+mdRot*0.2);
-    uv=mat2(cos(ang),-sin(ang),sin(ang),cos(ang))*uv; }`
+const MOTION_TUNNEL = `  { float a=0.006*sin(t*0.4+seed*9.0);
+    p=mat2(cos(a),-sin(a),sin(a),cos(a))*p*(2.0-zoomStep+0.012); }`
 
-const DOMAIN_KALEIDO = `  { uv*=mdZoom;
-    float a=atan(uv.y,uv.x);
-    float seg=6.28318/(3.0+mod(seed,3.0)+abs(mdWaveFreq));
-    a=mod(a,seg); a=min(a,seg-a);
-    uv=vec2(cos(a),sin(a))*length(uv); }`
+const MOTION_KALEIDO = `  { float seg=6.28318/(5.0+floor(fract(seed*13.0)*4.0));
+    float a=atan(p.y,p.x)+0.015+0.02*uMid; a=mod(a,seg); a=min(a,seg-a)+t*0.05;
+    p=vec2(cos(a),sin(a))*length(p)*(zoomStep-0.012); }`
 
-const DOMAIN_MIRROR = `  { uv*=mdZoom;
-    uv=abs(uv);
-    float ang=mdRot+t*0.04;
-    uv=mat2(cos(ang),-sin(ang),sin(ang),cos(ang))*uv;
-    uv+=0.45*vec2(sin(uv.y*3.0+t),cos(uv.x*3.0-t)); }`
+const MOTION_MIRROR = `  { p.x=abs(p.x); p=p*(zoomStep-0.006)+vec2(0.006*sin(p.y*5.0+t),0.005*cos(t*0.7))*(1.0+2.0*bass); }`
 
-const DOMAIN_BREATH = `  { uv*=mdZoom*(1.0+0.15*sin(t*1.3+seed)+0.08*beat);
-    float r2=length(uv);
-    uv*=1.0-smoothstep(0.15,0.85,r2); }`
+const MOTION_BREATH = `  { p*=zoomStep-0.006+0.02*sin(t*1.1+r*7.0+seed*20.0); }`
 
-const DOMAINS = [DOMAIN_SWIRL, DOMAIN_TUNNEL, DOMAIN_KALEIDO, DOMAIN_MIRROR, DOMAIN_BREATH]
+const MOTIONS = [MOTION_SWIRL, MOTION_TUNNEL, MOTION_KALEIDO, MOTION_MIRROR, MOTION_BREATH]
 
-const WAVE_RINGS = `  { float d=length(uv);
-    float ring=abs(d-0.32-bass*0.12);
-    col+=pal(mdWaveFreq*0.5+t*0.05)*smoothstep(0.03,0.004,ring)*mdWaveAlpha; }`
+const WAVE_RING = `  { float x=abs(ang)/3.14159;
+    float rad=0.2+0.1*bass+0.02*uBeat+wave(x*0.5)*0.09;
+    ink=glow(r-rad,thick)+0.6*glow(r-rad*0.45,thick*0.7)*uMid; }`
 
-const WAVE_BARS = `  { float a=atan(uv.y,uv.x);
-    float bars=sin(a*mdWaveFreq*2.0+t*1.5)*0.5+0.5;
-    col+=pal(mdWaveFreq*0.5+t*0.05)*bars*mdWaveAlpha*(0.7+0.3*bass); }`
+const WAVE_SPOKES = `  { float n=48.0; float cell=floor((ang/6.28318+0.5)*n);
+    float m=abs(cell/n*2.0-1.0);
+    float len=0.12+spec(0.01+m*0.5)*0.3;
+    float side=smoothstep(0.45,0.2,abs(fract((ang/6.28318+0.5)*n)-0.5));
+    ink=side*glow(r-len,thick*1.4)+glow(r-0.1-0.05*bass,thick); }`
 
-const WAVE_LINES = `  { float line=sin(uv.x*mdWaveFreq*8.0+t*2.2)*0.12;
-    float d=abs(uv.y-line);
-    col+=pal(mdWaveFreq*0.5+t*0.04)*smoothstep(0.02,0.002,d)*mdWaveAlpha; }`
+const WAVE_SCOPE = `  { float x=uv.x*uResolution.y/uResolution.x+0.5;
+    float y=wave(x*0.5)*(0.14+0.16*bass);
+    ink=glow(uv.y-y,thick)+0.7*glow(uv.y+y*0.6-0.22,thick*0.6)*uTreble+0.7*glow(uv.y+y*0.6+0.22,thick*0.6)*uTreble; }`
 
-const WAVE_SPIRAL = `  { float a=atan(uv.y,uv.x);
-    float sp=sin(length(uv)*22.0-t*3.0+a*mdWaveFreq)*0.5+0.5;
-    col+=pal(mdWaveFreq*0.5+t*0.05)*sp*mdWaveAlpha*smoothstep(0.55,0.1,length(uv)); }`
+const WAVE_SPIRAL = `  { float arm=fract(r*5.0-ang/6.28318*2.0-t*0.25)-0.5;
+    ink=glow(arm,thick*5.0)*smoothstep(0.5,0.08,r)*(0.25+1.2*spec(r*0.9)); }`
 
-const WAVE_BLOSSOM = `  { float a=atan(uv.y,uv.x);
-    float r2=length(uv);
-    float pet=cos(a*6.0+t*sqrt(abs(mdWaveFreq)+0.5))*r2;
-    float d=abs(pet-0.16);
-    col+=pal(r2*2.0+t*0.06)*smoothstep(0.03,0.003,d)*mdWaveAlpha*(0.8+0.4*beat); }`
+const WAVE_BLOSSOM = `  { float k=3.0+floor(abs(mdWaveFreq)*2.0+fract(seed*7.0)*3.0);
+    float rad=(0.16+0.18*spec(0.04+0.2*abs(sin(ang))))*(0.45+0.55*abs(cos(ang*k*0.5+t*0.4)))+0.05*bass;
+    ink=glow(r-rad,thick)+0.5*glow(r-rad*0.55,thick*0.6); }`
 
-const WAVE_FLOW = `  { float ff=fbm(uv*2.4+t*0.12);
-    float d=abs(uv.y-sin(uv.x*6.0+ff*6.28+t*1.6)*0.18);
-    col+=pal(ff*2.0+t*0.05)*smoothstep(0.015,0.002,d)*mdWaveAlpha; }`
+const WAVE_TWIN = `  { float w=wave((uv.y+0.5)*0.5)*(0.1+0.1*bass);
+    float x=0.32+0.04*sin(t*0.6);
+    ink=glow(abs(uv.x)-x-w,thick)+glow(r-0.07-0.09*bass,thick*1.5)*(0.3+uBeat); }`
 
-const WAVES = [WAVE_RINGS, WAVE_BARS, WAVE_LINES, WAVE_SPIRAL, WAVE_BLOSSOM, WAVE_FLOW]
+const WAVES = [WAVE_RING, WAVE_SPOKES, WAVE_SCOPE, WAVE_SPIRAL, WAVE_BLOSSOM, WAVE_TWIN]
 
-const COLOR_PULSE = `  col*=0.85+0.3*sin(t*0.7+seed);
-  col+=uSpectralCentroid*0.12*pal(uSpectralCentroid+hueShift);`
-
-const COLOR_MIX = `  col=col*(0.9+0.2*uTreble)+uVolume*0.1*pal(t*0.1+hueShift);`
-
-const COLOR_LAYER = `  col=col*1.6-0.6;
-  col*=vec3(0.7+0.5*sin(t*0.5+uMid*2.0+seed));
-  col+=0.1*uLowMid*pal(0.3+seed);`
-
-const COLORS = [COLOR_PULSE, COLOR_MIX, COLOR_LAYER]
-
-const POST_GAMMA = `  col=pow(max(col,vec3(0.0)),vec3(1.0/mdGamma));
-  float gray=dot(col,vec3(0.299,0.587,0.114));
-  col=mix(vec3(gray),col,saturation);
-  col=clamp(col,0.0,1.0);`
-
-const POST_SCAN = `  col*=0.92+0.16*smoothstep(0.0,0.1,fract(gl_FragCoord.y*0.5+t*1.4));
-  float gray=dot(col,vec3(0.299,0.587,0.114));
-  col=mix(vec3(gray),col,saturation);
-  col*=pow(mdGamma,0.4);
-  col=clamp(col,0.0,1.0);`
-
-const POST_VIGNETTE = `  col*=0.6+0.6*smoothstep(1.2,0.3,length(uv)*mdZoom);
-  col+=uBeat*uBass*0.15*pal(t*0.2);
-  col=mix(vec3(dot(col,vec3(0.299,0.587,0.114))),col,saturation);
-  col=clamp(col,0.0,1.0);`
-
-const POSTS = [POST_GAMMA, POST_SCAN, POST_VIGNETTE]
+const PALETTES = [
+  'vec3(0.0,0.33,0.67)', // spectrum
+  'vec3(0.0,0.12,0.22)', // ember
+  'vec3(0.55,0.4,0.25)', // lagoon
+  'vec3(0.8,0.95,0.35)', // ultraviolet
+  'vec3(0.3,0.05,0.55)', // acid
+]
 
 const seedOf = (i: number) => '0.' + String((i % 1000) + 1).padStart(4, '0')
 
 export function buildMilkdropVariantFrag(i: number): string {
   const n = Math.abs(Math.trunc(i))
-  const domain = DOMAINS[n % DOMAINS.length]
-  const wave = WAVES[Math.floor(n / DOMAINS.length) % WAVES.length]
-  const color = COLORS[Math.floor(n / (DOMAINS.length * WAVES.length)) % COLORS.length]
-  const post = POSTS[Math.floor(n / (DOMAINS.length * WAVES.length * COLORS.length)) % POSTS.length]
+  const motion = MOTIONS[n % MOTIONS.length]
+  const shape = WAVES[Math.floor(n / MOTIONS.length) % WAVES.length]
+  const palette = PALETTES[(n + Math.floor(n / (MOTIONS.length * WAVES.length))) % PALETTES.length]
   const seed = seedOf(n)
   return `${MILKDROP_HEADER}
 void main(){
   float seed=${seed};
   vec2 uv=(gl_FragCoord.xy-0.5*uResolution)/min(uResolution.x,uResolution.y);
-  float t=uTime*speed+seed;
-  float bass=uBass*intensity;
-  float beat=uBeat;
-  uv*=clamp(scale,0.01,10.0);
-  { float ang=mdRot*0.5+bass*0.08; uv=mat2(cos(ang),-sin(ang),sin(ang),cos(ang))*uv; }
-  if(mdWarp>0.001){ uv+=vec2(fbm(uv*3.0+t*0.3),fbm(uv*3.0-t*0.2+100.0))*mdWarp*(0.5+bass*0.5)*0.15; }
-${domain}
-  vec3 col=vec3(0.0);
-${wave}
-  col*=brightness;
-${color}
-${post}
-  fragColor=vec4(col,1.0);
+  float t=uTime*speed+seed*40.0;
+  float bass=clamp(uBass*intensity,0.0,1.5);
+  float r=length(uv);
+  float ang=atan(uv.y,uv.x);
+
+  // 1. warp and fade the previous frame
+  float zoomStep=1.0-clamp((mdZoom-1.0)*0.3,-0.02,0.04)-0.02*uBeat-0.008*bass;
+  vec2 p=uv*clamp(2.0-scale,0.97,1.03);
+${motion}
+  float warp=0.003+min(mdWarp,1.5)*0.006+distortion*0.004;
+  p+=(vec2(noise(p*4.0+t*0.3),noise(p*4.0-t*0.25+17.0))-0.5)*warp*(1.0+2.0*bass);
+  vec2 res=uResolution/min(uResolution.x,uResolution.y);
+  vec2 suv=p/res+0.5;
+  vec2 px=1.0/uResolution;
+  vec3 prev=texture(uPrev,suv).rgb*0.6+0.1*(texture(uPrev,suv+vec2(px.x,0.0)).rgb+texture(uPrev,suv-vec2(px.x,0.0)).rgb+texture(uPrev,suv+vec2(0.0,px.y)).rgb+texture(uPrev,suv-vec2(0.0,px.y)).rgb);
+  prev=mix(prev,prev.gbr,0.012+0.03*uTreble);
+  prev=max(prev*clamp(0.80+(mdDecay-0.5)*0.26,0.80,0.925)-0.005,0.0);
+
+  // 2. draw this frame's wave
+  float thick=(0.003+0.004*bass+0.002*uBeat)*(0.8+0.2*mdWaveScale);
+  float ink=0.0;
+${shape}
+  vec3 tint=0.5+0.5*cos(6.28318*(t*0.05+r*0.7+seed*5.0+uSpectralCentroid*0.8+${palette})+hueShift);
+  vec3 add=tint*ink*(0.55+0.45*clamp(mdWaveAlpha,0.0,1.0))*(0.5+0.5*uVolume+0.5*uBeat)*brightness;
+  add+=tint.zxy*smoothstep(0.11,0.0,r)*uBeat*uBass*0.5;
+  add+=vec3(hash(floor(uv*90.0)+floor(t*12.0))>0.9965?uTreble*uTreble:0.0);
+  if(mdObAlpha>0.01){ float edge=max(abs(uv.x)/res.x,abs(uv.y)/res.y); add+=tint.yzx*smoothstep(0.5-mdObSize*0.2,0.5,edge)*mdObAlpha*uBeat; }
+
+  vec3 col=prev+add*(1.0-clamp(prev,0.0,1.0)*0.7);
+  col=mix(vec3(dot(col,vec3(0.299,0.587,0.114))),col,saturation);
+  fragColor=vec4(clamp(col,0.0,1.6),1.0);
 }
 `
 }

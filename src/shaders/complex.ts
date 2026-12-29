@@ -27,7 +27,6 @@ export const COMPLEX_SHADERS = [
     }
     void main() {
       vec2 uv = (gl_FragCoord.xy - 0.5*uResolution) / min(uResolution.x, uResolution.y);
-      uv.x *= uResolution.x / uResolution.y;
       float zoom = 1.1 - 0.25 * uBass + 0.2 * sin(uTime * 0.3 * speed);
       vec3 ro = vec3(0.0, 0.0, -2.6 * zoom);
       vec3 rd = normalize(vec3(uv * 1.8, 1.4));
@@ -124,7 +123,6 @@ export const COMPLEX_SHADERS = [
     }
     void main() {
       vec2 uv = (gl_FragCoord.xy - 0.5*uResolution) / min(uResolution.x, uResolution.y);
-      uv.x *= uResolution.x / uResolution.y;
       vec3 ro = vec3(0.0, 0.0, -3.2 + uTreble * 0.4);
       vec3 rd = normalize(vec3(uv * 2.0, 1.5));
       float t0 = 0.0;
@@ -272,21 +270,22 @@ export const COMPLEX_SHADERS = [
     `
     void main() {
       vec2 uv = (gl_FragCoord.xy - 0.5*uResolution) / min(uResolution.x, uResolution.y);
-      vec2 cg = floor(uv * 12.0);
-      vec2 cf = fract(uv * 12.0);
-      float x = 0.5 + 0.35 * sin(uTime * 0.4 * speed + uBass * 2.0);
-      float rA = 2.8 + 1.3 * uBass;
-      float rB = 3.4 + 1.1 * uMid;
+      // Each pixel is its own pair of logistic-map rates: the real Lyapunov fractal.
+      vec2 ab = vec2(3.35, 3.35) + uv * (1.25 - 0.12 * uBass) + 0.12 * vec2(sin(uTime * 0.11 * speed), cos(uTime * 0.14 * speed));
+      ab = clamp(ab, 2.0, 4.0);
+      float x = 0.5;
       float ls = 0.0;
-      for (int i = 0; i < 14; i++) {
-        float rr2 = mod(float(i), 2.0) < 1.0 ? rA : rB;
+      for (int i = 0; i < 36; i++) {
+        float rr2 = (i % 4) < 2 ? ab.x : ab.y;
         x = rr2 * x * (1.0 - x);
-        ls += log(max(abs(rr2 * (1.0 - 2.0 * x)), 0.0001));
+        if (i > 3) ls += log(max(abs(rr2 * (1.0 - 2.0 * x)), 0.0001));
       }
-      float lyap = ls / 14.0;
-      vec3 col = pal(lyap * 6.0 + cf.x + cf.y + uTime * 0.05, 0.1) *
-                 (0.3 + 0.7 * smoothstep(0.1, 0.9, lyap));
-      col *= intensity * (0.6 + 0.6*uBeat);
+      float lyap = ls / 32.0;
+      vec3 stable = pal(lyap * 0.55 - uTime * 0.06 + uMid * 0.3, 0.1) * exp(lyap * 0.7)
+                  * (0.55 + 0.45 * cos(lyap * 14.0 - uTime * 2.0 - uBass * 3.0));
+      vec3 chaos = pal(lyap * 1.5 + 0.55, 0.3) * clamp(lyap, 0.0, 1.0) * (0.25 + 0.7 * uTreble);
+      vec3 col = lyap < 0.0 ? stable * 1.3 : chaos;
+      col *= intensity * (0.85 + 0.45*uBeat);
       fragColor = vec4(max(col, vec3(0.004)), 1.0);
     }`,
     [{ id: 'distortion', label: 'Distortion', min: 0, max: 3, default: 1, step: 0.1, group: 'audio' },
@@ -332,7 +331,6 @@ export const COMPLEX_SHADERS = [
     `
     void main() {
       vec2 uv = (gl_FragCoord.xy - 0.5*uResolution) / min(uResolution.x, uResolution.y);
-      uv.x *= uResolution.x / uResolution.y;
       float ca = uTime * 0.4 * speed + uBeatPhase * 0.7;
       vec2 rp = vec2(cos(ca), sin(ca));
       vec2 qx = abs(vec2(dot(uv, vec2(0.5, 0.866)), dot(uv, vec2(0.5, -0.866))));
@@ -467,7 +465,6 @@ export const COMPLEX_SHADERS = [
     `
     void main() {
       vec2 uv = (gl_FragCoord.xy - 0.5*uResolution) / min(uResolution.x, uResolution.y);
-      uv.x *= uResolution.x / uResolution.y;
       vec2 p = uv * vec2(1.0, 1.0) + vec2(0.0, uTime * 0.1 * speed);
       vec2 id = floor(p * 14.0);
       vec2 fr = fract(p * 14.0) - 0.5;
@@ -550,7 +547,6 @@ export const COMPLEX_SHADERS = [
     `
     void main() {
       vec2 uv = (gl_FragCoord.xy - 0.5*uResolution) / min(uResolution.x, uResolution.y);
-      uv.x *= uResolution.x / uResolution.y;
       float tB = uTime * 0.7 * speed;
       vec2 center = vec2(0.0);
       float flux = uMid * 0.6 + uBeat * 0.25;

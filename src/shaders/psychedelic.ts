@@ -164,12 +164,18 @@ function genPsychedelic(): ReturnType<typeof bld>[] {
         `float seed=${seed};`,
         ...DOMAINS[d].map(l => l.replace(/PARAM/g, paramId).replace(/\$\{s\}/g, sig)),
         ...KERNELS[k].map(l => l.replace(/PARAM/g, paramId).replace(/\$\{s\}/g, sig)),
+        // Depth mask: dark valleys, crisp ridges and a thin neon crest follow the
+        // kernel field. Where the field is finer than a pixel it fades to its
+        // mean instead of shimmering into moiré.
+        `float aa=smoothstep(0.35,1.6,fwidth(v));`,
+        `float ridge=mix(pow(0.5+0.5*cos(v*4.2-t*0.8),2.2),0.3,aa);`,
+        `float crest=pow(0.5+0.5*cos(v*4.2-t*0.8),24.0)*(1.0-aa);`,
       ]
       const main = COLORS[c].replace(/\$\{s\}/g, sig).replace(/\$\{h\}/g, h)
       out.push(bld(
         `psy-${slug}-${m + 1}`, name, 'psychedelic',
         `Psychedelic '${name}' — ${KNAME[k]} in a ${DNAME[d]} domain, driven by ${sig}`,
-        body(extra, main),
+        body(extra, `(${main})*(0.2+1.05*ridge)*(1.0-0.45*smoothstep(0.55,1.15,length(uv))*(1.0-bass))+pal(v*0.5+0.5,${h})*(crest*(0.45+0.9*beat+0.5*treb)+ridge*0.14+0.05)`),
         [{ id: paramId, label: range.label, min: range.min, max: range.max, def: n, step: 1, group: 'shape' }],
         { audio: [{ signal: mapSignal(sig), param: 'distortion', amount: 0.5, curve: 'log' }], tier: out.length % 2 === 0 ? 'medium' : 'high' },
       ))

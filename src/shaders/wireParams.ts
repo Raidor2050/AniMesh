@@ -56,7 +56,7 @@ export function wireUniversals(body: string, defs: Record<string, number>): stri
   // Zoom + motion warp on the shared uv coordinate.
   const uvStmts: string[] = []
   if (!has('scale')) uvStmts.push('uv *= clamp(scale, 0.01, 10.0);')
-  if (!has('distortion')) uvStmts.push(`uv += (distortion - ${num(defs.distortion ?? 0)}) * 0.05 * vec2(sin(uv.y * 40.0), cos(uv.x * 40.0));`)
+  if (!has('distortion')) uvStmts.push(`uv += (distortion - ${num(defs.distortion ?? 0)}) * 0.045 * vec2(sin(uv.y * 3.5 + uTime * 0.9), cos(uv.x * 3.5 - uTime * 0.7));`)
   if (uvStmts.length) {
     const m = out.match(/vec2\s+uv\s*=[^;\n]*;/)
     if (m) {
@@ -114,7 +114,7 @@ export function wireParams(
     let stmt: string | null = null
     let isTime = false
 
-    if (RE_TIME.test(id)) {
+    if (RE_TIME.test(id) && p.default !== 0) {
       timeFactors.push(`(${id} / ${p0})`)
       isTime = true
     } else if (RE_OFFSET.test(id) && hasUv) {

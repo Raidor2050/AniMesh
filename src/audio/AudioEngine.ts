@@ -45,7 +45,10 @@ export class AudioEngine {
   private rawPrevSpectrum: Uint8Array = new Uint8Array(0)
   private rawFluxHistory: Float32Array = new Float32Array(64)
   private rawFluxIndex = 0
-  private rawFluxMax = 0
+  private lowFluxHistory: Float32Array = new Float32Array(64)
+  // Auto-gain: slowly decaying loudness peak per band, plus one for volume
+  private bandPeaks = new Float32Array(6)
+  private volumePeak = 0
   private onsetSens = 1.3
   private onsetStrengthValue = 0
   private lastOnsetTime = 0
@@ -95,7 +98,6 @@ export class AudioEngine {
   private snapshot: AudioSnapshot = createSnapshot()
   private lastTickTime = 0
 
-  private demoNodes: OscillatorNode[] = []
   private micStream: MediaStream | null = null
   private systemStream: MediaStream | null = null
 
@@ -286,6 +288,8 @@ export class AudioEngine {
     // other Chrome tabs, independent of the (muted) playback path below.
     // The analyser taps the source before it reaches outputGain.
     if (this.analyser) this.source.connect(this.analyser)
+    // Onset detection needs the raw analyser too, or beats are missed entirely.
+    if (this.rawAnalyser) this.source.connect(this.rawAnalyser)
     this.sourceType = 'system'
     // outputGain=0 — analysis only, no audible playback.
     // The user hears audio from the original source (YouTube, Spotify, etc.).
@@ -320,92 +324,49 @@ export class AudioEngine {
     return true
   }
 
+  /** A looped two-bar 128 BPM groove, so every reactive path has something real to follow. */
   private connectDemo(_gen: number): boolean {
     if (!this.ctx || !this.masterGain) return false
 
-    // Enhanced FM synthesis demo — evolving, musically interesting
-    const nodes: OscillatorNode[] = []
+    const rate = this.ctx.sampleRate
+    const beat = 60 / 128
+    const beats = 8
+    const buffer = this.ctx.createBuffer(1, Math.round(rate * beat * beats), rate)
+    const out = buffer.getChannelData(0)
+    let seed = 1
+    const noise = () => { seed = (seed * 16807) % 2147483647; return (seed / 2147483647) * 2 - 1 }
+    const add = (at: number, seconds: number, voice: (t: number) => number) => {
+      const start = Math.round(at * beat * rate)
+      for (let i = 0; i < seconds * rate; i++) out[(start + i) % out.length] += voice(i / rate)
+    }
+    const bassNotes = [55, 55, 65.4, 55, 49, 49, 65.4, 73.4]
+    for (let b = 0; b < beats; b++) {
+      // kick: pitch-swept sine
+      add(b, 0.3, t => 0.8 * Math.sin(2 * Math.PI * (48 * t + 3 * (1 - Math.exp(-t * 35)))) * Math.exp(-t * 11))
+      // off-beat bass and hats
+      add(b + 0.5, 0.2, t => 0.28 * Math.sin(2 * Math.PI * bassNotes[b] * t) * Math.min(1, t * 200) * Math.exp(-t * 9))
+      let last = 0
+      add(b + 0.5, 0.08, t => { const n = noise(); const hp = n - last; last = n; return 0.16 * hp * Math.exp(-t * 55) })
+      // snare on 2 and 4
+      if (b % 2 === 1) add(b, 0.18, t => (0.3 * noise() + 0.15 * Math.sin(2 * Math.PI * 190 * t)) * Math.exp(-t * 24))
+    }
+    // pad: frequencies are whole cycles of the loop, so it wraps without a click
+    const loop = out.length / rate
+    for (const hz of [220, 261.6, 329.6, 440]) {
+      const f = Math.round(hz * loop) / loop
+      for (let i = 0; i < out.length; i++) {
+        const t = i / rate
+        out[i] += 0.025 * Math.sin(2 * Math.PI * f * t) * (0.6 + 0.4 * Math.sin((2 * Math.PI * 2 * t) / loop))
+      }
+    }
 
-    // Carrier: FM-modulated bass
-    const carrier = this.ctx.createOscillator()
-    carrier.type = 'sine'
-    carrier.frequency.value = 110
-
-    const modulator = this.ctx.createOscillator()
-    modulator.type = 'sine'
-    modulator.frequency.value = 2.5
-
-    const modGain = this.ctx.createGain()
-    modGain.gain.value = 80
-
-    modulator.connect(modGain)
-    modGain.connect(carrier.frequency)
-
-    // LFO on modulator for evolution
-    const lfo1 = this.ctx.createOscillator()
-    lfo1.type = 'sine'
-    lfo1.frequency.value = 0.15
-    const lfo1Gain = this.ctx.createGain()
-    lfo1Gain.gain.value = 1.5
-    lfo1.connect(lfo1Gain)
-    lfo1Gain.connect(modulator.frequency)
-
-    // Sub bass pulse
-    const sub = this.ctx.createOscillator()
-    sub.type = 'sine'
-    sub.frequency.value = 55
-    const subGain = this.ctx.createGain()
-    subGain.gain.value = 0.35
-
-    // Sub LFO for rhythmic pulse
-    const subLfo = this.ctx.createOscillator()
-    subLfo.type = 'square'
-    subLfo.frequency.value = 2
-    const subLfoGain = this.ctx.createGain()
-    subLfoGain.gain.value = 0.3
-    subLfo.connect(subLfoGain)
-    subLfoGain.connect(subGain.gain)
-
-    // Detuned pad for harmonic richness
-    const pad1 = this.ctx.createOscillator()
-    pad1.type = 'triangle'
-    pad1.frequency.value = 220
-    pad1.detune.value = -7
-    const pad1Gain = this.ctx.createGain()
-    pad1Gain.gain.value = 0.08
-
-    const pad2 = this.ctx.createOscillator()
-    pad2.type = 'triangle'
-    pad2.frequency.value = 330
-    pad2.detune.value = 5
-    const pad2Gain = this.ctx.createGain()
-    pad2Gain.gain.value = 0.06
-
-    // Hi-hat-like noise burst via high-frequency oscillator
-    const hihat = this.ctx.createOscillator()
-    hihat.type = 'sawtooth'
-    hihat.frequency.value = 6800
-    const hihatGain = this.ctx.createGain()
-    hihatGain.gain.value = 0.03
-    const hihatLfo = this.ctx.createOscillator()
-    hihatLfo.type = 'square'
-    hihatLfo.frequency.value = 4
-    const hihatLfoGain = this.ctx.createGain()
-    hihatLfoGain.gain.value = 0.03
-    hihatLfo.connect(hihatLfoGain)
-    hihatLfoGain.connect(hihatGain.gain)
-
-    // Connect all to master (analyser→destination already established in init)
-    carrier.connect(modGain); modGain.connect(this.masterGain)
-    sub.connect(subGain); subGain.connect(this.masterGain)
-    pad1.connect(pad1Gain); pad1Gain.connect(this.masterGain)
-    pad2.connect(pad2Gain); pad2Gain.connect(this.masterGain)
-    hihat.connect(hihatGain); hihatGain.connect(this.masterGain)
-
-    nodes.push(carrier, modulator, lfo1, sub, subLfo, pad1, pad2, hihat, hihatLfo)
-    nodes.forEach(n => n.start())
-
-    this.demoNodes = nodes
+    const source = this.ctx.createBufferSource()
+    source.buffer = buffer
+    source.loop = true
+    source.connect(this.masterGain)
+    source.start(0)
+    this.source = source
+    this.fileSource = source
     this.sourceType = 'demo'
     // Demo audio plays through our speakers
     this.outputGain?.gain.setValueAtTime(1, this.ctx.currentTime)
@@ -422,8 +383,6 @@ export class AudioEngine {
       } catch {}
     }
 
-    this.demoNodes.forEach(n => { try { n.stop() } catch {} })
-    this.demoNodes = []
     // Stop looped file sources so decoding doesn't continue in the background
     if (this.fileSource) {
       try { this.fileSource.stop() } catch {}
@@ -441,10 +400,14 @@ export class AudioEngine {
     if (this.source) {
       try { if (this.masterGain) this.source.disconnect(this.masterGain) } catch {}
       try { if (this.analyser) this.source.disconnect(this.analyser) } catch {}
+      try { if (this.rawAnalyser) this.source.disconnect(this.rawAnalyser) } catch {}
       try { this.source.disconnect() } catch {}
       this.source = null
     }
     if (this.masterGain) {
+      // Cancel first: if the context clock has not passed the fade-out yet, the
+      // pending ramp would run after this and leave the engine stuck at silence.
+      this.masterGain.gain.cancelScheduledValues?.(0)
       this.masterGain.gain.setValueAtTime(1, this.ctx?.currentTime ?? 0)
     }
   }
@@ -557,47 +520,59 @@ export class AudioEngine {
       return false
     }
 
-    // Half-wave rectified spectral flux on the RAW (unsmoothed) analyser
+    // Half-wave rectified spectral flux on the RAW (unsmoothed) analyser.
+    // The low bins (below ~200Hz) are tracked separately: they drive the beat,
+    // the full band only drives the onset signal (hats would double the tempo).
+    const lowBins = Math.min(rawFreq.length, Math.ceil(200 / ((this.ctx?.sampleRate ?? 44100) / 2048)) + 1)
     let flux = 0
+    let low = 0
     for (let i = 0; i < rawFreq.length; i++) {
       const diff = rawFreq[i] - this.rawPrevSpectrum[i]
-      if (diff > 0) flux += diff
+      if (diff > 0) {
+        flux += diff
+        if (i < lowBins) low += diff
+      }
     }
     this.rawPrevSpectrum.set(rawFreq)
 
-    // Local max filter over ~1s window as the adaptive threshold
-    const idx = this.rawFluxIndex
-    const replaced = this.rawFluxHistory[idx]
-    this.rawFluxHistory[idx] = flux
-    this.rawFluxIndex = (idx + 1) % this.rawFluxHistory.length
-
-    if (replaced >= this.rawFluxMax) {
-      // The max may have been evicted — rescan window
-      let max = 0
-      for (let i = 0; i < this.rawFluxHistory.length; i++) {
-        const v = this.rawFluxHistory[i]
-        if (v > max) max = v
-      }
-      this.rawFluxMax = max
-    } else if (flux > this.rawFluxMax) {
-      this.rawFluxMax = flux
+    // Adaptive threshold: mean + deviation of the history BEFORE this frame.
+    const ratioOf = (hist: Float32Array, v: number, floor: number) => {
+      let mean = 0
+      for (let i = 0; i < hist.length; i++) mean += hist[i]
+      mean /= hist.length
+      let dev = 0
+      for (let i = 0; i < hist.length; i++) dev += (hist[i] - mean) ** 2
+      dev = Math.sqrt(dev / hist.length)
+      return v / Math.max(mean + 1.5 * dev, floor)
     }
-    const threshold = Math.max(this.rawFluxMax * 0.9, 1)
-    const ratio = flux / threshold
+    const ratio = ratioOf(this.rawFluxHistory, flux, 400)
+    const lowRatio = ratioOf(this.lowFluxHistory, low, 60)
+    this.rawFluxHistory[this.rawFluxIndex] = flux
+    this.lowFluxHistory[this.rawFluxIndex] = low
+    this.rawFluxIndex = (this.rawFluxIndex + 1) % this.rawFluxHistory.length
 
-    const spaced = (timestamp - this.lastOnsetTime) > 90
-    const onset = ratio > this.onsetSens && spaced
-
-    // onsetStrength: flux/threshold (~0..3), decayed between onsets
+    const onset = ratio > this.onsetSens && (timestamp - this.lastOnsetTime) > 90
     this.onsetStrengthValue = onset
       ? clamp(ratio, 0, 3)
-      : Math.max(this.onsetStrengthValue - 0.02, 0)
+      : Math.max(this.onsetStrengthValue - 0.08, 0)
     if (onset) this.lastOnsetTime = timestamp
 
-    return onset
+    return lowRatio > this.onsetSens
   }
 
   // ── Feature extractions ──
+
+  /**
+   * Normalize a band against its own recent peak so quiet sources and dull
+   * bands still use the full 0..1 range. The floor stops noise being boosted,
+   * and the square restores dynamics lost to the analyser's dB scale.
+   */
+  private autoGain(band: number, raw: number, dtMs: number): number {
+    this.bandPeaks[band] = Math.max(raw, this.bandPeaks[band] * Math.exp(-dtMs / 8000))
+    if (raw < 0.06) return 0
+    const n = clamp(raw / Math.max(this.bandPeaks[band], 0.3), 0, 1)
+    return n * n
+  }
 
   /** Spectral centroid: brightness of the spectrum, normalized. */
   private computeSpectralCentroid(freqData: Uint8Array): number {
@@ -671,6 +646,8 @@ export class AudioEngine {
 
     const bandNames = ['sub', 'bass', 'lowMid', 'mid', 'highMid', 'treble'] as const
 
+    const dtMs = this.lastTickTime > 0 ? Math.min(Math.max(timestamp - this.lastTickTime, 1), 100) : 16.67
+
     // Power-weighted band energy for more accurate perceived loudness
     for (let i = 0; i < 6; i++) {
       const [minHz, maxHz] = BAND_RANGES[i]
@@ -683,7 +660,7 @@ export class AudioEngine {
         count++
       }
       const raw = count > 0 ? Math.sqrt(energy / count) : 0
-      const smoothed = this.smoothBands[i].update(raw)
+      const smoothed = this.smoothBands[i].update(this.autoGain(i, raw, dtMs), dtMs)
       ;(this.snapshot as any)[bandNames[i]] = smoothed
       this.snapshot.bands[i] = smoothed
     }
@@ -698,12 +675,15 @@ export class AudioEngine {
     }
 
     const rms = computeRMS(timeData)
-    this.snapshot.volume = this.smoothVolume.update(clamp(rms * 3, 0, 1))
+    this.volumePeak = Math.max(rms, this.volumePeak * Math.exp(-dtMs / 8000))
+    const volume = rms > 0.004 ? clamp(rms / Math.max(this.volumePeak, 0.08), 0, 1) : 0
+    this.snapshot.volume = this.smoothVolume.update(volume, dtMs)
     this.snapshot.rms = rms
 
     // Feature extractions (texture, not just level)
     this.snapshot.spectralCentroid = this.smoothCentroid.update(
-      this.computeSpectralCentroid(freqData)
+      this.computeSpectralCentroid(freqData),
+      dtMs
     )
     this.snapshot.rolloff = this.computeRolloff(freqData)
     this.snapshot.flatness = this.computeFlatness(freqData)
@@ -711,7 +691,7 @@ export class AudioEngine {
 
     // Silence handling (D20): >3s under the floor → silence, confidence → 0.
     this.silentMs = (this.snapshot.volume < 0.02 && rms < 0.01)
-      ? this.silentMs + 16.67
+      ? this.silentMs + dtMs
       : 0
     this.silentReported = this.silentMs > 3000
     this.snapshot.silence = this.silentReported
@@ -725,17 +705,17 @@ export class AudioEngine {
 
     this.warmUpFrames++
     const THRESHOLD = 1.4
-    const MIN_INTERVAL = 200
+    const MIN_INTERVAL = 250
     const avgEnergy = this.energySum / this.energyHistory.length
+    const spaced = (timestamp - this.lastBeatTime) > MIN_INTERVAL
     const energyBeat = this.warmUpFrames > this.energyHistory.length &&
-      currentEnergy > avgEnergy * THRESHOLD &&
-      (timestamp - this.lastBeatTime) > MIN_INTERVAL
+      rms > 0.01 && currentEnergy > avgEnergy * THRESHOLD && spaced
 
     // SuperFlux onset on the RAW analyser (catches snare/hat onsets)
     const fluxBeat = this.detectOnset(rawFreqData, timestamp)
 
     // Combine both detectors — either triggers a beat
-    const isBeat = energyBeat || fluxBeat
+    const isBeat = energyBeat || (fluxBeat && spaced && rms > 0.01)
 
     if (isBeat) {
       this.lastBeatTime = timestamp
@@ -753,7 +733,7 @@ export class AudioEngine {
     this.snapshot.beatOn = this.beatDetected
     this.snapshot.onsetOn = this.onsetStrengthValue > this.onsetSens * 0.8
     this.snapshot.onsetStrength = this.onsetStrengthValue
-    this.snapshot.beatIntensity = this.smoothBeat.update(isBeat ? 1 : 0)
+    this.snapshot.beatIntensity = this.smoothBeat.update(isBeat ? 1 : 0, dtMs)
 
     const effectiveBpm = this.bpmMode === 'auto' ? this.bpmEstimate : this.manualBpm
     const conf = this.bpmMode === 'auto'

@@ -27,14 +27,15 @@ export class Smoother {
     this.releaseCoeff = 1 - Math.exp(-1 / (Math.max(releaseMs, 0.001) * 0.06))
   }
 
-  update(target: number): number {
+  /** `dtMs` keeps attack/release correct on 120Hz+ or dropped-frame displays. */
+  update(target: number, dtMs: number = 1000 / 60): number {
     if (!this.ready) {
       this.ready = true
       this.value = target
       return target
     }
     const coeff = target > this.value ? this.attackCoeff : this.releaseCoeff
-    this.value += (target - this.value) * coeff
+    this.value += (target - this.value) * (1 - Math.pow(1 - coeff, (dtMs * 60) / 1000))
     return this.value
   }
 

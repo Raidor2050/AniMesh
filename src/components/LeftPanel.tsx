@@ -104,8 +104,18 @@ function VisualCard({ visual, isActive, isFav, onSelect, onToggleFavorite }: {
   const previewUrl = useShaderPreview(visual.id)
 
   return (
-    <button
+    // A div, not a <button>: the favorite star inside is itself a button.
+    <div
+      role="button"
+      tabIndex={0}
       onClick={onSelect}
+      onKeyDown={e => {
+        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault()
+          e.stopPropagation()
+          onSelect()
+        }
+      }}
       title={visual.name}
       style={{
         width: '100%',
@@ -244,7 +254,7 @@ function VisualCard({ visual, isActive, isFav, onSelect, onToggleFavorite }: {
           }}>L</span>
         )}
       </div>
-    </button>
+    </div>
   )
 }
 

@@ -121,7 +121,7 @@ float vig(vec2 uv) { return smoothstep(1.2, 0.35, length(uv)); }
 
   beatFlash: {
     glsl: `
-float beatFlash(float k) { return pow(max(0.0, 1.0 - uBeatPhase) * uBeat * 2.0, k); }
+float beatFlash(float k) { return pow(clamp((1.0 - uBeatPhase) * uBeat, 0.0, 1.0), k); }
 `,
     description: 'beat-synced flash envelope',
     requires: [],

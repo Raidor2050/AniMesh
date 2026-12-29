@@ -16,7 +16,7 @@ function genObjects(): ReturnType<typeof bld>[] {
     const extra = [
       `float a=atan(p.y,p.x);`,
       `float rr=length(p);`,
-      `float arch=0.5+0.5*sin(a*slots-t*1.5+${s}*2.0);`,
+      `float arch=0.5+0.5*sin(a*floor(slots+0.5)-t*1.5+${s}*2.0);`,
       `float bandR=0.22+0.32*arch*(0.5+0.5*bass)+uBeatPhase*0.05;`,
       `float ring=exp(-abs(rr-bandR)*width);`,
     ]
@@ -37,8 +37,9 @@ function genObjects(): ReturnType<typeof bld>[] {
       `float bi=mod(a/6.28318+0.5,1.0);`,
       `float eh=0.5+0.5*sin(bi*24.0-t*(0.5+${F(q(k))})+${s}*3.0);`,
       `float barR=0.10+0.48*eh*(0.4+0.6*bass);`,
-      `float seg=step(0.5,abs(fract(bi*bars)-0.5));`,
-      `float bd=exp(-abs(rr-barR)*16.0)*seg;`,
+      `float seg=smoothstep(0.42,0.3,abs(fract(bi*floor(bars))-0.5));`,
+      `float fill=smoothstep(barR+0.012,barR-0.012,rr)*smoothstep(0.10,0.14,rr)*(0.3+0.9*smoothstep(0.1,barR,rr));`,
+      `float bd=(fill+0.5*exp(-abs(rr-barR)*30.0))*seg+0.18*exp(-abs(rr-0.09-0.03*bass)*60.0);`,
     ]
     const main = `pal(bi+rr*1.5+${s}*0.5,${h})*bd`
     out.push(bld(`obj-bars-${k + 1}`, 'Spectrum Bars ' + (k + 1), 'particle',
@@ -52,15 +53,23 @@ function genObjects(): ReturnType<typeof bld>[] {
     const h = H[k], s = SIG[k]
     const ax = 1 + (k % 4), bx = 2 + (k % 4), ph = 1.1 + 0.2 * (k % 3)
     const extra = [
-      `float lt=fract(t*(0.28+${s}*0.4));`,
-      `float lx=cos(${F(ax)}*6.28318*lt+${s}*2.0+uBeatPhase*0.6);`,
-      `float ly=sin(${F(bx)}*6.28318*lt+${F(ph)});`,
-      `vec2 lp=vec2(lx,ly)*(0.72+0.35*bass);`,
-      `float d=length(p-lp);`,
-      `float trace=exp(-d*26.0);`,
-      `float halo=exp(-d*7.0)*0.28;`,
+      `float amp=0.3+0.14*bass+0.04*beat;`,
+      `float d=10.0;`,
+      `float lt=0.0;`,
+      `vec2 prevP=vec2(cos(${s}*2.0+t*0.4),sin(${F(ph)}))*amp;`,
+      `for(int i=1;i<=64;i++){`,
+      `  float u=float(i)/64.0;`,
+      `  vec2 nextP=vec2(cos(${F(ax)}*6.28318*u+${s}*2.0+t*0.4),sin(${F(bx)}*6.28318*u+${F(ph)}+${s}*sin(u*25.0)*0.25))*amp;`,
+      `  vec2 pa=p-prevP, ba=nextP-prevP;`,
+      `  float dd=length(pa-ba*clamp(dot(pa,ba)/max(dot(ba,ba),1e-5),0.0,1.0));`,
+      `  if(dd<d){d=dd;lt=u;}`,
+      `  prevP=nextP;`,
+      `}`,
+      `float spark=pow(0.5+0.5*cos((lt-t*0.35)*6.28318*3.0),8.0);`,
+      `float trace=exp(-d*90.0)*(0.7+1.2*spark);`,
+      `float halo=exp(-d*14.0)*(0.22+0.3*beat);`,
     ]
-    const main = `pal(lt*3.0+${s}*0.5,${h})*(trace+halo)+pal(lx*0.5+0.5,${h})*exp(-abs(length(p)-1.05-(0.15*bass))*10.0)*0.18*mid`
+    const main = `pal(length(p)*1.6+t*0.08+${s}*0.5,${h})*(trace+halo)+pal(length(p)+0.5,${h})*exp(-abs(length(p)-1.05-(0.15*bass))*10.0)*0.18*mid`
     out.push(bld(`obj-lissajous-${k + 1}`, 'Lissajous ' + (k + 1), 'abstract',
       `Stereo-pair lissajous trace chasing ${s}`, body(extra, main),
       [],
@@ -96,11 +105,11 @@ function genObjects(): ReturnType<typeof bld>[] {
     const extra = [
       `float a=atan(p.y,p.x);`,
       `float rr=length(p);`,
-      `float petalE=0.5+0.5*sin(a*petals*0.5-t*1.2+${s}*2.0);`,
+      `float petalE=0.5+0.5*sin(a*floor(petals*0.5+0.5)-t*1.2+${s}*2.0);`,
       `float pr=0.3+0.42*petalE*(0.4+0.6*bass)+uBeatPhase*0.05;`,
       `float pd=exp(-abs(rr-pr)*22.0)*(0.6+0.6*step(0.35,petalE));`,
     ]
-    const main = `pal(a/6.28318*petals+rr*1.5+${s}*0.5,${h})*pd`
+    const main = `pal(a/6.28318*floor(petals+0.5)+rr*1.5+${s}*0.5,${h})*pd`
     out.push(bld(`obj-petals-${k + 1}`, 'Petal Field ' + (k + 1), 'geometric',
       `Radial petal field blooming with ${s}`, body(extra, main),
       [{ id: 'petals', label: 'Petals', min: 3, max: 18, def: n, step: 1, group: 'shape' }],

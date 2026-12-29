@@ -41,9 +41,12 @@ void main() {
   vec4 acc = c * 0.125;
   float lum = dot(acc.rgb, vec3(0.2126, 0.7152, 0.0722));
   float gate = smoothstep(uThreshold, uThreshold + 0.15, lum);
-  fragColor = clamp(acc * gate * uIntensity, 0.0, 1.0);
+  fragColor = clamp(acc * gate * uIntensity, 0.0, 2.0);
 }`
 
+// Final grade + universal music response. Runs after every shader, so all of
+// them share the same kick punch, shockwave, chromatic split, bloom pump and
+// hue-preserving highlight rolloff. uReact = 0 under reduced motion.
 const COMPOSITE_FRAG = `#version 300 es
 precision highp float;
 in vec2 vUv;
@@ -56,42 +59,58 @@ uniform float uIntensity;
 uniform float uHueShift;
 uniform float uZoom;
 uniform float uTime;
-uniform float uBeat;
+uniform float uKick;
+uniform float uBassLevel;
+uniform float uTrebleLevel;
+uniform float uEnergy;
+uniform float uRingAge;
+uniform float uRingAmp;
+uniform float uReact;
+uniform vec2 uResolution;
 out vec4 fragColor;
-// IQ hue rotation matrix
 mat3 hueRotate(float a) {
   float c = cos(a), s = sin(a);
-  mat3 m3 = mat3(0.299,0.587,0.114,
-                0.299,0.587,0.114,
-                0.299,0.587,0.114);
-  mat3 a3 = mat3(0.701,-0.299,-0.300,
-                -0.587,0.413,-0.588,
-                -0.114,-0.114,0.886);
-  mat3 b3 = mat3(0.168,0.330,-0.497,
-                -0.328,0.035,0.292,
-                1.250,-1.050,0.203);
+  mat3 m3 = mat3(0.299,0.299,0.299, 0.587,0.587,0.587, 0.114,0.114,0.114);
+  mat3 a3 = mat3(0.701,-0.299,-0.300, -0.587,0.413,-0.588, -0.114,-0.114,0.886);
+  mat3 b3 = mat3(0.168,-0.328,1.250, 0.330,0.035,-1.050, -0.497,0.292,-0.203);
   return m3 + c*a3 + s*b3;
 }
 void main() {
-  vec2 uv = vUv;
-  // Universal scale/zoom â€” affects EVERY shader output regardless of body
-  vec2 center = vec2(0.5);
-  uv = (uv - center) / max(uZoom, 0.05) + center;
-  vec4 scene = texture(uScene, uv);
-  vec4 bloom = texture(uBloom, uv);
-  vec3 color = scene.rgb + bloom.rgb * uBloomStrength;
-  // Guard against NaN/Inf propagating from a broken shader body
+  vec2 asp = uResolution / max(min(uResolution.x, uResolution.y), 1.0);
+  vec2 p = vUv - 0.5;
+  // kick punch (zooms inward only, so edges never smear)
+  p *= (1.0 - 0.045 * uKick * uReact) / max(uZoom, 1.0);
+  // beat shockwave
+  vec2 q = p * asp;
+  float d = length(q);
+  float band = (d - uRingAge * 1.5) * 12.0;
+  float wave = exp(-band * band) * uRingAmp * uReact;
+  p -= (q / max(d, 1e-4)) / asp * wave * 0.022;
+  vec2 uv = p + 0.5;
+  // chromatic split: highs shimmer, kicks tear
+  vec2 off = p * (0.006 * uTrebleLevel + 0.014 * uKick) * uReact;
+  vec3 color = vec3(texture(uScene, uv + off).r, texture(uScene, uv).g, texture(uScene, uv - off).b);
   if (any(isnan(color)) || any(isinf(color))) color = vec3(0.0);
-  // Universal color grading â€” all params apply to every shader
-  color *= uBrightness * uIntensity;
-  color = hueRotate(uHueShift) * color;
+  color = max(color, vec3(0.0));
+  vec3 bloom = texture(uBloom, uv).rgb;
+  color += bloom * uBloomStrength * (0.55 + 0.9 * uKick * uReact + 0.3 * uBassLevel * uReact);
+  color += vec3(wave) * 0.10 * (0.3 + color);
+  // user grading (sliders and audio routes), applied exactly once
+  float exposure = clamp(sqrt(max(uBrightness * uIntensity, 0.0)), 0.0, 1.8);
+  color *= exposure * (1.04 + (0.22 * uKick + 0.10 * uEnergy + 0.08 * uTrebleLevel - 0.08) * uReact);
+  color = max(hueRotate(uHueShift) * color, vec3(0.0));
   float gray = dot(color, vec3(0.299, 0.587, 0.114));
-  color = mix(vec3(gray), color, uSaturation);
-  // Safety floor + minimum beat flash so output is never pure black and
-  // always audibly reactive, even if the source shader is degenerate.
-  float floorAmt = 0.02 + 0.03 * uBeat;
-  color = max(color, vec3(floorAmt));
-  color = clamp(color, 0.0, 1.0);
+  color = max(mix(vec3(gray), color, uSaturation * 1.08), vec3(0.0));
+  // hue-preserving shoulder: hot areas keep their colour instead of going white
+  float peak = max(color.r, max(color.g, color.b));
+  if (peak > 0.72) {
+    float mapped = 0.72 + 0.26 * (1.0 - exp(-(peak - 0.72) / 0.6));
+    color *= mapped / peak;
+  }
+  // soft contrast and vignette that opens up on the kick
+  color = mix(color, color * color * (3.0 - 2.0 * color), 0.22);
+  color *= 1.0 - 0.30 * smoothstep(0.35, 1.05, length(vUv - 0.5) * 1.3) * (1.0 - 0.6 * uKick);
+  color += (fract(sin(dot(gl_FragCoord.xy + uTime, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
   fragColor = vec4(color, 1.0);
 }`
 
@@ -122,6 +141,19 @@ void main() {
   fragColor = vec4(col, 1.0);
 }`
 
+const COMPOSITE_UNIFORMS = [
+  'uScene', 'uBloom', 'uBloomStrength', 'uSaturation', 'uBrightness', 'uIntensity', 'uHueShift', 'uZoom',
+  'uTime', 'uKick', 'uBassLevel', 'uTrebleLevel', 'uEnergy', 'uRingAge', 'uRingAmp', 'uReact', 'uResolution',
+]
+
+// Audio routes into these are damped for built-in shader mappings: a raw bass
+// route could otherwise more than double the zoom on every kick.
+const DAMPED_TARGETS: Record<string, number> = { scale: 0.25, distortion: 0.6, intensity: 0.5, brightness: 0.5, hueShift: 0.3 }
+
+function shaderRoutesOf(mappings: AudioMapping[], ranges: ParamRanges): Route[] {
+  return legacyToRoutes(mappings.map(m => ({ ...m, amount: m.amount * (DAMPED_TARGETS[m.param] ?? 1) })), ranges, 'shader')
+}
+
 // Shader crossfade duration in seconds (D03 spec range is 0.4â€“1.2s).
 const CROSSFADE_SECONDS = 0.7
 
@@ -144,7 +176,7 @@ export class Renderer {
   private compositeProgram: WebGLProgram | null = null
   private blendProgram: WebGLProgram | null = null
   private bloomLocs: { uTexture: WebGLUniformLocation | null; uTexel: WebGLUniformLocation | null; uRadius: WebGLUniformLocation | null; uThreshold: WebGLUniformLocation | null; uIntensity: WebGLUniformLocation | null } | null = null
-  private compositeLocs: { uScene: WebGLUniformLocation | null; uBloom: WebGLUniformLocation | null; uBloomStrength: WebGLUniformLocation | null; uSaturation: WebGLUniformLocation | null; uBrightness: WebGLUniformLocation | null; uIntensity: WebGLUniformLocation | null; uHueShift: WebGLUniformLocation | null; uZoom: WebGLUniformLocation | null; uTime: WebGLUniformLocation | null; uBeat: WebGLUniformLocation | null } | null = null
+  private compositeLocs: Record<string, WebGLUniformLocation | null> | null = null
   private blendLocs: { uFrom: WebGLUniformLocation | null; uTo: WebGLUniformLocation | null; uProgress: WebGLUniformLocation | null } | null = null
 
   private cache!: ProgramCache
@@ -164,6 +196,15 @@ export class Renderer {
 
   // Reduced-motion freeze (D29): uTime is locked to the first frame value.
   private frozenTime: number | null = null
+
+  // Frame feedback (uPrev) and live audio texture (uAudio) for shaders that ask
+  private feedbackTex: WebGLTexture | null = null
+  private feedbackSize = ''
+  private audioTex: WebGLTexture | null = null
+  private audioBytes = new Uint8Array(1024)
+
+  private clock: number | null = null
+  private react = { kick: 0, bass: 0, treble: 0, energy: 0, ringAge: 10, ringAmp: 0, ringStrength: 0 }
 
   private dpr = 1
   private width = 0
@@ -186,6 +227,8 @@ export class Renderer {
   private extTiming: ExtDisjointTimerQueryWebGL2 | null = null
   private timingQueries: WebGLQuery[] = []
   private timingQueryIndex = 0
+  private timingPending = [false, false]
+  private timingActive = false
   private gpuSampleMs = 0
   private frameStartMs = 0
 
@@ -231,18 +274,8 @@ export class Renderer {
           uIntensity: gl.getUniformLocation(bloomProg, 'uIntensity'),
         }
         this.hasBloom = Boolean(this.fboD && this.fboE && this.bloomLocs)
-        this.compositeLocs = {
-          uScene: gl.getUniformLocation(compositeProg, 'uScene'),
-          uBloom: gl.getUniformLocation(compositeProg, 'uBloom'),
-          uBloomStrength: gl.getUniformLocation(compositeProg, 'uBloomStrength'),
-          uSaturation: gl.getUniformLocation(compositeProg, 'uSaturation'),
-          uBrightness: gl.getUniformLocation(compositeProg, 'uBrightness'),
-          uIntensity: gl.getUniformLocation(compositeProg, 'uIntensity'),
-          uHueShift: gl.getUniformLocation(compositeProg, 'uHueShift'),
-          uZoom: gl.getUniformLocation(compositeProg, 'uZoom'),
-          uTime: gl.getUniformLocation(compositeProg, 'uTime'),
-          uBeat: gl.getUniformLocation(compositeProg, 'uBeat'),
-        }
+        this.compositeLocs = {}
+        for (const n of COMPOSITE_UNIFORMS) this.compositeLocs[n] = gl.getUniformLocation(compositeProg, n)
         this.blendLocs = {
           uFrom: gl.getUniformLocation(blendProg, 'uFrom'),
           uTo: gl.getUniformLocation(blendProg, 'uTo'),
@@ -347,6 +380,7 @@ export class Renderer {
     }
 
     const prevUniforms = this.uniforms
+    this.feedbackSize = '' // next feedback shader starts from a clean frame
 
     this.program = prog
     this.uniforms = this.collectUniforms(prog)
@@ -380,7 +414,7 @@ export class Renderer {
     }
 
     // Per-shader routes (legacy AudioMapping conversion keeps exact parity)
-    this.graph.setShaderRoutes(legacyToRoutes(def.audioMappings ?? [], this.ranges, 'shader'))
+    this.graph.setShaderRoutes(shaderRoutesOf(def.audioMappings ?? [], this.ranges))
     this.graph.setParamRanges(this.ranges)
     this.customRoutes.key = ''
     this.graph.reset()
@@ -456,7 +490,7 @@ export class Renderer {
       const enabled = (m: AudioMapping) => !disabledMappings?.includes(mappingId(m))
       const builtin = this.currentShader ? (this.currentShader.audioMappings ?? []).filter(enabled) : []
       this.customRoutes.routes = legacyToRoutes((customMappings ?? []).filter(enabled), this.ranges, 'custom')
-      this.graph.setShaderRoutes(legacyToRoutes(builtin, this.ranges, 'shader'))
+      this.graph.setShaderRoutes(shaderRoutesOf(builtin, this.ranges))
       this.graph.setCustomRoutes(this.customRoutes.routes)
       // Mute global profile routes for any param the user disabled, so that
       // param is fully manual rather than still shimmed by the global mapper.
@@ -470,9 +504,18 @@ export class Renderer {
 
     this.graph.setBaseParams(mergedBase)
     const graphOut = this.graph.applySnapshot(audio, dt)
-    const mapped = { ...mergedBase, ...graphOut }
+    const mapped: Record<string, number> = { ...mergedBase, ...graphOut }
+
+    this.updateReact(audio, mapped.speed ?? 1, dt, renderTime)
+    const animTime = reducedMotion ? renderTime : this.clock!
+    // With the post pipeline up, grading happens once in the composite and speed
+    // is already folded into the clock, so shaders see neutral values.
+    const sceneParams = this.hasPostFx
+      ? { ...mapped, speed: 1, intensity: 1, brightness: 1, hueShift: 0, saturation: 1 }
+      : mapped
 
     gl.bindVertexArray(this.vao)
+    if (this.uniforms.has('uAudio') || this.transition?.fromUniforms.has('uAudio')) this.uploadAudio(audio)
 
     if (this.hasPostFx && this.fboA && this.fboB && this.fboC && this.bloomProgram && this.blendProgram && this.compositeProgram && this.bloomLocs && this.blendLocs && this.compositeLocs) {
       if (this.transition && this.program && this.transition.from !== this.program) {
@@ -486,7 +529,8 @@ export class Renderer {
         gl.viewport(0, 0, rw, rh)
         gl.clear(gl.COLOR_BUFFER_BIT)
         gl.useProgram(tr.from)
-        this.applyUniforms(tr.from, tr.fromUniforms, renderTime, audio, mapped, res, mouse, 1 - tr.frac)
+        this.applyUniforms(tr.from, tr.fromUniforms, animTime, audio, sceneParams, res, mouse, 1 - tr.frac)
+        this.bindSamplers(tr.fromUniforms, rw, rh)
         gl.drawArrays(gl.TRIANGLES, 0, 6)
 
         // 2. incoming scene â†’ FBO B
@@ -494,8 +538,10 @@ export class Renderer {
         gl.viewport(0, 0, rw, rh)
         gl.clear(gl.COLOR_BUFFER_BIT)
         gl.useProgram(this.program)
-        this.applyUniforms(this.program, this.uniforms, renderTime, audio, mapped, res, mouse, tr.frac)
+        this.applyUniforms(this.program, this.uniforms, animTime, audio, sceneParams, res, mouse, tr.frac)
+        this.bindSamplers(this.uniforms, rw, rh)
         gl.drawArrays(gl.TRIANGLES, 0, 6)
+        this.captureFeedback(rw, rh)
 
         // 3. blend (eased) â†’ FBO C
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboC.framebuffer)
@@ -518,22 +564,7 @@ export class Renderer {
         gl.bindFramebuffer(gl.FRAMEBUFFER, null)
         gl.viewport(0, 0, rw, rh)
         gl.clear(gl.COLOR_BUFFER_BIT)
-        gl.useProgram(this.compositeProgram)
-        gl.activeTexture(gl.TEXTURE0)
-        gl.bindTexture(gl.TEXTURE_2D, this.fboC.texture)
-        if (this.compositeLocs.uScene) gl.uniform1i(this.compositeLocs.uScene, 0)
-        gl.activeTexture(gl.TEXTURE1)
-        gl.bindTexture(gl.TEXTURE_2D, this.bloomFinalTex ?? this.fboC.texture)
-        if (this.compositeLocs.uBloom) gl.uniform1i(this.compositeLocs.uBloom, 1)
-        if (this.compositeLocs.uBloomStrength) gl.uniform1f(this.compositeLocs.uBloomStrength, mapped.bloomStrength ?? 0.6)
-        if (this.compositeLocs.uSaturation) gl.uniform1f(this.compositeLocs.uSaturation, Math.max(0, mapped.saturation ?? 1.0))
-        if (this.compositeLocs.uBrightness) gl.uniform1f(this.compositeLocs.uBrightness, Math.max(0, mapped.brightness ?? 1.0))
-        if (this.compositeLocs.uIntensity) gl.uniform1f(this.compositeLocs.uIntensity, Math.max(0, mapped.intensity ?? 1.0))
-        if (this.compositeLocs.uHueShift) gl.uniform1f(this.compositeLocs.uHueShift, mapped.hueShift ?? 0.0)
-        if (this.compositeLocs.uZoom) gl.uniform1f(this.compositeLocs.uZoom, Math.max(0.1, (mapped.zoom ?? mapped.scale ?? 1.0)))
-        if (this.compositeLocs.uTime) gl.uniform1f(this.compositeLocs.uTime, renderTime)
-        if (this.compositeLocs.uBeat) gl.uniform1f(this.compositeLocs.uBeat, audio.beatIntensity)
-        gl.drawArrays(gl.TRIANGLES, 0, 6)
+        this.drawComposite(this.fboC.texture, mapped, res, renderTime, reducedMotion)
 
         gl.activeTexture(gl.TEXTURE0)
 
@@ -564,8 +595,10 @@ export class Renderer {
         gl.viewport(0, 0, rw, rh)
         gl.clear(gl.COLOR_BUFFER_BIT)
         gl.useProgram(this.program)
-        this.setUniforms(renderTime, audio, mapped, res, mouse)
+        this.setUniforms(animTime, audio, sceneParams, res, mouse)
+        this.bindSamplers(this.uniforms, rw, rh)
         gl.drawArrays(gl.TRIANGLES, 0, 6)
+        this.captureFeedback(rw, rh)
 
         // Kawase bloom chain from the scene (half-res, D12/D31)
         this.runBloomChain(this.fboA.texture, bw, bh, mapped)
@@ -574,22 +607,7 @@ export class Renderer {
         gl.bindFramebuffer(gl.FRAMEBUFFER, null)
         gl.viewport(0, 0, rw, rh)
         gl.clear(gl.COLOR_BUFFER_BIT)
-        gl.useProgram(this.compositeProgram)
-        gl.activeTexture(gl.TEXTURE0)
-        gl.bindTexture(gl.TEXTURE_2D, this.fboA.texture)
-        if (this.compositeLocs.uScene) gl.uniform1i(this.compositeLocs.uScene, 0)
-        gl.activeTexture(gl.TEXTURE1)
-        gl.bindTexture(gl.TEXTURE_2D, this.bloomFinalTex ?? this.fboA.texture)
-        if (this.compositeLocs.uBloom) gl.uniform1i(this.compositeLocs.uBloom, 1)
-        if (this.compositeLocs.uBloomStrength) gl.uniform1f(this.compositeLocs.uBloomStrength, mapped.bloomStrength ?? 0.6)
-        if (this.compositeLocs.uSaturation) gl.uniform1f(this.compositeLocs.uSaturation, Math.max(0, mapped.saturation ?? 1.0))
-        if (this.compositeLocs.uBrightness) gl.uniform1f(this.compositeLocs.uBrightness, Math.max(0, mapped.brightness ?? 1.0))
-        if (this.compositeLocs.uIntensity) gl.uniform1f(this.compositeLocs.uIntensity, Math.max(0, mapped.intensity ?? 1.0))
-        if (this.compositeLocs.uHueShift) gl.uniform1f(this.compositeLocs.uHueShift, mapped.hueShift ?? 0.0)
-        if (this.compositeLocs.uZoom) gl.uniform1f(this.compositeLocs.uZoom, Math.max(0.1, (mapped.zoom ?? mapped.scale ?? 1.0)))
-        if (this.compositeLocs.uTime) gl.uniform1f(this.compositeLocs.uTime, renderTime)
-        if (this.compositeLocs.uBeat) gl.uniform1f(this.compositeLocs.uBeat, audio.beatIntensity)
-        gl.drawArrays(gl.TRIANGLES, 0, 6)
+        this.drawComposite(this.fboA.texture, mapped, res, renderTime, reducedMotion)
 
         gl.activeTexture(gl.TEXTURE0)
 
@@ -615,7 +633,7 @@ export class Renderer {
       gl.viewport(0, 0, rw, rh)
       gl.clear(gl.COLOR_BUFFER_BIT)
       gl.useProgram(this.program)
-      this.setUniforms(renderTime, audio, mapped, res, mouse)
+      this.setUniforms(animTime, audio, sceneParams, res, mouse)
       gl.drawArrays(gl.TRIANGLES, 0, 6)
     }
 
@@ -649,6 +667,116 @@ export class Renderer {
     audioDataBridge.cacheSize = this.cache.size()
   }
 
+  private drawComposite(scene: WebGLTexture, mapped: Record<string, number>, res: [number, number], time: number, reducedMotion: boolean) {
+    const { gl } = this
+    const loc = this.compositeLocs!
+    const set = (n: string, v: number) => { if (loc[n]) gl.uniform1f(loc[n], v) }
+    gl.useProgram(this.compositeProgram)
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, scene)
+    if (loc.uScene) gl.uniform1i(loc.uScene, 0)
+    gl.activeTexture(gl.TEXTURE1)
+    gl.bindTexture(gl.TEXTURE_2D, this.hasBloom ? this.bloomFinalTex : null)
+    if (loc.uBloom) gl.uniform1i(loc.uBloom, 1)
+    if (loc.uResolution) gl.uniform2f(loc.uResolution, res[0], res[1])
+    set('uBloomStrength', mapped.bloomStrength ?? 0.6)
+    set('uSaturation', Math.max(0, mapped.saturation ?? 1))
+    set('uBrightness', Math.max(0, mapped.brightness ?? 1))
+    set('uIntensity', Math.max(0, mapped.intensity ?? 1))
+    set('uHueShift', mapped.hueShift ?? 0)
+    set('uZoom', mapped.zoom ?? 1)
+    set('uTime', time)
+    set('uKick', this.react.kick)
+    set('uBassLevel', this.react.bass)
+    set('uTrebleLevel', this.react.treble)
+    set('uEnergy', this.react.energy)
+    set('uRingAge', this.react.ringAge)
+    set('uRingAmp', this.react.ringAmp)
+    set('uReact', reducedMotion ? 0 : 1)
+    gl.drawArrays(gl.TRIANGLES, 0, 6)
+  }
+
+  /**
+   * Per-frame musical state shared by every shader: a kick envelope with an
+   * audible tail, a beat shockwave, and an integrated animation clock that
+   * surges with the music. Integrating (rather than uTime * speed) means a
+   * changing speed never makes the picture jump.
+   */
+  private makeTexture(): WebGLTexture | null {
+    const { gl } = this
+    const tex = gl.createTexture()
+    gl.bindTexture(gl.TEXTURE_2D, tex)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    return tex
+  }
+
+  /** Row 0: spectrum (lower half of the FFT), row 1: waveform. */
+  private uploadAudio(audio: AudioSnapshot) {
+    const { gl, audioBytes } = this
+    for (let i = 0; i < 512; i++) {
+      audioBytes[i] = audio.spectrum[i] ?? 0
+      audioBytes[512 + i] = Math.max(1, Math.min(255, Math.round(128 + (audio.waveform[i * 2] ?? 0) * 127)))
+    }
+    gl.activeTexture(gl.TEXTURE3)
+    if (!this.audioTex) {
+      this.audioTex = this.makeTexture()
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 512, 2, 0, gl.RED, gl.UNSIGNED_BYTE, null)
+    }
+    gl.bindTexture(gl.TEXTURE_2D, this.audioTex)
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 512, 2, gl.RED, gl.UNSIGNED_BYTE, audioBytes)
+    gl.activeTexture(gl.TEXTURE0)
+  }
+
+  private bindSamplers(unis: Map<string, WebGLUniformLocation>, rw: number, rh: number) {
+    const { gl } = this
+    const prev = unis.get('uPrev')
+    const audio = unis.get('uAudio')
+    if (audio) gl.uniform1i(audio, 3)
+    if (!prev) return
+    gl.activeTexture(gl.TEXTURE2)
+    const size = `${rw}x${rh}`
+    if (!this.feedbackTex || this.feedbackSize !== size) {
+      if (!this.feedbackTex) this.feedbackTex = this.makeTexture()
+      gl.bindTexture(gl.TEXTURE_2D, this.feedbackTex)
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, rw, rh, 0, gl.RGBA, gl.HALF_FLOAT, null)
+      this.feedbackSize = size
+    }
+    gl.bindTexture(gl.TEXTURE_2D, this.feedbackTex)
+    gl.uniform1i(prev, 2)
+    gl.activeTexture(gl.TEXTURE0)
+  }
+
+  /** Copy the just-rendered (still bound) scene so the next frame can read it. */
+  private captureFeedback(rw: number, rh: number) {
+    const { gl } = this
+    if (!this.uniforms.has('uPrev') || !this.feedbackTex) return
+    gl.activeTexture(gl.TEXTURE2)
+    gl.bindTexture(gl.TEXTURE_2D, this.feedbackTex)
+    gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, rw, rh)
+    gl.activeTexture(gl.TEXTURE0)
+  }
+
+  private updateReact(audio: AudioSnapshot, speed: number, dt: number, time: number) {
+    const r = this.react
+    const follow = (cur: number, target: number, tau: number) => cur + (target - cur) * (1 - Math.exp(-dt / tau))
+    const hit = audio.beatOn ? 0.55 + 0.45 * Math.min(1, audio.bass) : audio.beatIntensity * (0.4 + 0.6 * audio.bass)
+    r.kick = Math.max(r.kick * Math.exp(-dt / 0.18), Math.min(1, hit))
+    r.bass = follow(r.bass, audio.bass, 0.07)
+    r.treble = follow(r.treble, audio.treble, 0.06)
+    r.energy = follow(r.energy, audio.volume, 0.25)
+    r.ringAge += dt
+    if (audio.beatOn && r.ringAge > 0.2) {
+      r.ringAge = 0
+      r.ringStrength = 0.35 + 0.65 * Math.min(1, audio.bass)
+    }
+    r.ringAmp = r.ringStrength * Math.exp(-r.ringAge * 3.5)
+    if (this.clock === null) this.clock = time
+    else this.clock += dt * Math.max(0, speed) * (0.55 + 0.9 * r.energy + 0.5 * r.bass + 1.4 * r.kick)
+  }
+
   private setUniforms(
     time: number,
     audio: AudioSnapshot,
@@ -670,8 +798,8 @@ export class Renderer {
       this.bloomFinalTex = sceneTex
       return
     }
-    const bloom = Math.max(0, mapped.bloom ?? 0.5)
-    const threshold = Math.max(0.01, mapped.bloomThreshold ?? 0.55)
+    const bloom = Math.max(0, mapped.bloom ?? 0.55)
+    const threshold = Math.max(0.01, mapped.bloomThreshold ?? 0.62)
     // 1. extract brights at half res (radius 0.5, gated)
     this.drawKawase(sceneTex, this.fboD, 0.5, threshold, bloom, bw, bh)
     // 2–4. widen: 1.5 → 3.0 → 6.0 texels, ping-pong D↔E
@@ -722,19 +850,23 @@ export class Renderer {
   private gpuBegin() {
     if (!this.extTiming || this.timingQueries.length !== 2) return
     const { gl } = this
-    const slot = this.timingQueries[this.timingQueryIndex]
-    // Only re-arm when the previous result is available (skip, don't overwrite).
-    const available = gl.getQueryParameter(slot, this.extTiming.QUERY_RESULT_AVAILABLE)
-    if (!available) return
-    const ns = gl.getQueryParameter(slot, this.extTiming.QUERY_RESULT) as number
-    this.gpuSampleMs = ns / 1e6
+    const i = this.timingQueryIndex
+    const slot = this.timingQueries[i]
+    // A query can only be read after it has been issued; skip while in flight.
+    if (this.timingPending[i]) {
+      if (!gl.getQueryParameter(slot, gl.QUERY_RESULT_AVAILABLE)) return
+      this.gpuSampleMs = (gl.getQueryParameter(slot, gl.QUERY_RESULT) as number) / 1e6
+      this.timingPending[i] = false
+    }
     gl.beginQuery(this.extTiming.TIME_ELAPSED_EXT, slot)
+    this.timingActive = true
   }
 
   private gpuEnd() {
-    if (!this.extTiming || this.timingQueries.length !== 2) return
-    const { gl } = this
-    gl.endQuery(this.extTiming.TIME_ELAPSED_EXT)
+    if (!this.extTiming || !this.timingActive) return
+    this.gl.endQuery(this.extTiming.TIME_ELAPSED_EXT)
+    this.timingPending[this.timingQueryIndex] = true
+    this.timingActive = false
     this.timingQueryIndex = (this.timingQueryIndex + 1) % 2
   }
 
@@ -773,7 +905,7 @@ export class Renderer {
     set('uMid', audio.mid)
     set('uTreble', audio.treble)
     set('uVolume', audio.volume)
-    set('uBeat', audio.beatIntensity)
+    set('uBeat', Math.max(audio.beatIntensity, this.react.kick))
     set('uBeatPhase', audio.beatPhase)
     set('uBPM', audio.bpm)
     set('uSub', audio.sub)
@@ -814,6 +946,8 @@ export class Renderer {
     if (this.vao) gl.deleteVertexArray(this.vao)
     if (this.vaoBuffer) gl.deleteBuffer(this.vaoBuffer)
     for (const q of this.timingQueries) gl.deleteQuery(q)
+    if (this.feedbackTex) gl.deleteTexture(this.feedbackTex)
+    if (this.audioTex) gl.deleteTexture(this.audioTex)
     this.timingQueries = []
     disposeFBO(gl, this.fboA)
     disposeFBO(gl, this.fboB)

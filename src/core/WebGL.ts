@@ -7,6 +7,9 @@ export function initWebGL(canvas: HTMLCanvasElement): WebGL2RenderingContext | n
     powerPreference: 'high-performance',
   })
   if (!gl) return null
+  // Required for the RGBA16F scene/bloom framebuffers. Without it every FBO is
+  // incomplete and the renderer silently drops bloom, crossfades and grading.
+  gl.getExtension('EXT_color_buffer_float')
   gl.clearColor(0, 0, 0, 1)
   gl.clear(gl.COLOR_BUFFER_BIT)
   return gl

@@ -89,7 +89,7 @@ export function AudioInitBar() {
   // Dock to the bottom-right corner so the audio cluster stays clear of the
   // centered immersive nav (PREV/RANDOM/NEXT/AUTO) and other bottom chrome.
   const cornerDock: CSSProperties = {
-    position: 'absolute', right: 16, bottom: 16, zIndex: 15, pointerEvents: 'none',
+    position: 'absolute', right: 16, bottom: 16, zIndex: 19, pointerEvents: 'none',
     display: 'flex', flexDirection: 'column', alignItems: 'flex-end',
   }
 
