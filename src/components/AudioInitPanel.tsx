@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect } from 'react'
 import type { CSSProperties } from 'react'
 import { motion, AnimatePresence } from 'motion/react'
 import { connectAudio } from '../audio/audioSingleton'
+import { CONNECT_PC_AUDIO } from '../audio/syncPcAudio'
 import { isDesktop } from '../desktop'
 import { listAudioInputs, preferredInput, rememberInput, AudioInput } from '../audio/devices'
 import type { AudioSourceType } from '../audio/AudioEngine'
@@ -106,6 +107,15 @@ export function AudioInitBar({ docked = false }: { docked?: boolean }) {
       setConnecting(false)
     }
   }, [setSourceType, findPcSound])
+
+  useEffect(() => {
+    const connectPc = () => {
+      setShow(true)
+      void handleConnect(isDesktop ? 'system' : 'device')
+    }
+    window.addEventListener(CONNECT_PC_AUDIO, connectPc)
+    return () => window.removeEventListener(CONNECT_PC_AUDIO, connectPc)
+  }, [handleConnect])
 
   // Auto-dismiss after successful connection
   useEffect(() => {

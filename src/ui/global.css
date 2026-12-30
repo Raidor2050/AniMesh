@@ -335,3 +335,7 @@ html[data-idle] body { cursor: none; }
 .beat-sync button.beat-resync:active { background: #34D399; color: #06251a; }
 .beat-sync.big button.beat-resync { flex: 1.4; font-size: 13px; }
 @media (max-width: 420px) { .beat-sync { gap: 2px; padding: 4px; } .beat-sync button { min-width: 32px; font-size: 13px; } .beat-sync button.beat-resync { min-width: 46px; margin-left: 0; } }
+
+.beat-sync button.beat-resync { white-space: nowrap; padding: 0 10px; }
+.beat-sync button.beat-resync.live { background: rgba(52,211,153,0.18); }
+@media (max-width: 520px) { .beat-sync { flex-wrap: wrap; max-width: calc(100vw - 16px); } .beat-sync button.beat-resync { flex: 1 0 100%; } }

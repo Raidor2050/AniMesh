@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
-import { useUIStore, useShaderStore, audioDataBridge, BEAT_COUNTS } from '../state/stores'
+import { useUIStore, useShaderStore, useAudioStore, audioDataBridge, BEAT_COUNTS } from '../state/stores'
+import { syncPcAudio, hearsPc } from '../audio/syncPcAudio'
 
 /**
  * The beat-synced change picker: how many beats each visual stays on screen.
@@ -9,7 +10,7 @@ export function BeatSync({ className = '' }: { className?: string }) {
   const beats = useUIStore(s => s.autoCycleBeats)
   const running = useUIStore(s => s.autopilot || s.immersive)
   const syncBeats = useUIStore(s => s.syncBeats)
-  const resync = useUIStore(s => s.resync)
+  const live = useAudioStore(s => hearsPc(s.sourceType))
   const syncedAt = useUIStore(s => s.syncedAt)
   const active = running ? beats : 0
   const countRef = useRef<HTMLSpanElement>(null)
@@ -40,8 +41,12 @@ export function BeatSync({ className = '' }: { className?: string }) {
         </button>
       ))}
       <span ref={countRef} className="beat-count" title="Beats until the next change" />
-      <button className="beat-resync" onClick={resync} title="Press on the first beat of a bar to restart the count there (S)">
-        Sync
+      <button
+        className={`beat-resync${live ? ' live' : ''}`}
+        onClick={syncPcAudio}
+        title={live ? 'Following your PC audio. Press to restart the beat count here (S)' : 'Sync the beat changes to your PC audio (S)'}
+      >
+        {live ? '● PC audio' : 'Sync PC audio'}
       </button>
     </div>
   )
