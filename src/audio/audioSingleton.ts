@@ -8,10 +8,10 @@ export function getAudioEngine(): AudioEngine {
   return engine
 }
 
-export async function connectAudio(type: AudioSourceType, file?: File): Promise<boolean> {
+export async function connectAudio(type: AudioSourceType, file?: File, deviceId?: string): Promise<boolean> {
   const eng = getAudioEngine()
   try {
-    return await eng.setSource(type, file)
+    return await eng.setSource(type, file, deviceId)
   } catch (e) {
     console.warn('Audio connection failed:', e)
     return false

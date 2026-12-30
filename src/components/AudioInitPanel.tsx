@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect } from 'react'
 import type { CSSProperties } from 'react'
 import { motion, AnimatePresence } from 'motion/react'
 import { connectAudio } from '../audio/audioSingleton'
+import { listAudioInputs, preferredInput, rememberInput, AudioInput } from '../audio/devices'
 import type { AudioSourceType } from '../audio/AudioEngine'
 import { useAudioStore } from '../state/stores'
 import { colors, typography, spacing, radii } from '../ui/tokens'
@@ -13,7 +14,35 @@ export function AudioInitBar({ docked = false }: { docked?: boolean }) {
   const sourceType = useAudioStore(s => s.sourceType)
   const setSourceType = useAudioStore(s => s.setSourceType)
 
+  // inputs offered when no PC-sound device could be chosen automatically
+  const [inputs, setInputs] = useState<AudioInput[] | null>(null)
+
+  const connectInput = useCallback(async (input: AudioInput) => {
+    setConnecting(true)
+    const ok = await connectAudio('device', undefined, input.id)
+    setConnecting(false)
+    if (!ok) { setStatus({ type: 'error', msg: `Could not open ${input.label}` }); return }
+    rememberInput(input.id)
+    setSourceType('device')
+    setInputs(null)
+    setStatus({ type: 'success', msg: `Listening to ${input.label}` })
+  }, [setSourceType])
+
+  const findPcSound = useCallback(async () => {
+    setStatus(null)
+    try {
+      const found = await listAudioInputs()
+      const best = preferredInput(found)
+      if (best) await connectInput(best)
+      else setInputs(found)
+    } catch {
+      setStatus({ type: 'error', msg: 'Allow microphone access so the browser can list your audio inputs' })
+    }
+  }, [connectInput])
+
   const handleConnect = useCallback(async (type: AudioSourceType) => {
+    if (type === 'device') { await findPcSound(); return }
+    setInputs(null)
     setConnecting(true)
     setStatus(null)
 
@@ -60,7 +89,7 @@ export function AudioInitBar({ docked = false }: { docked?: boolean }) {
         } else {
           let errorMsg = 'Connection failed'
           if (type === 'system') {
-            errorMsg = 'No audio captured. In Chrome: (1) Share "Entire Screen", not a window (2) Check "Share audio" in the picker dialog'
+            errorMsg = 'No audio captured. Pick a tab or Entire Screen (not a window) and switch on audio sharing, or use PC sound instead'
           } else if (type === 'mic') {
             errorMsg = 'Microphone access denied or unavailable'
           } else if (type === 'demo') {
@@ -75,7 +104,7 @@ export function AudioInitBar({ docked = false }: { docked?: boolean }) {
     } finally {
       setConnecting(false)
     }
-  }, [setSourceType])
+  }, [setSourceType, findPcSound])
 
   // Auto-dismiss after successful connection
   useEffect(() => {
@@ -133,7 +162,8 @@ export function AudioInitBar({ docked = false }: { docked?: boolean }) {
           }} />
           {sourceType === 'demo' && '♪ Demo'}
           {sourceType === 'mic' && '🎤 Mic'}
-          {sourceType === 'system' && '🔊 System'}
+          {sourceType === 'device' && '🔊 PC sound'}
+          {sourceType === 'system' && '🖥 Shared'}
           {sourceType === 'file' && '📄 File'}
           <span style={{ opacity: 0.5, fontSize: 8 }}>click to change</span>
         </motion.button>
@@ -191,10 +221,11 @@ export function AudioInitBar({ docked = false }: { docked?: boolean }) {
 
   // Expanded: show all source options
   const sources: { type: AudioSourceType; label: string; icon: string; hint: string }[] = [
-    { type: 'demo', label: 'Demo', icon: '♪', hint: 'Synthetic audio — no input needed' },
+    { type: 'device', label: 'PC sound', icon: '🔊', hint: 'No screen sharing needed' },
     { type: 'mic', label: 'Mic', icon: '🎤', hint: 'Use your microphone' },
-    { type: 'system', label: 'System', icon: '🔊', hint: 'Listens to PC audio — no echo' },
+    { type: 'system', label: 'Share', icon: '🖥', hint: 'Share a tab or screen with audio' },
     { type: 'file', label: 'File', icon: '📄', hint: 'Load an audio file' },
+    { type: 'demo', label: 'Demo', icon: '♪', hint: 'Synthetic audio — no input needed' },
   ]
 
   return (
@@ -214,7 +245,7 @@ export function AudioInitBar({ docked = false }: { docked?: boolean }) {
         backdropFilter: 'blur(24px) saturate(1.1)',
         boxShadow: '0 16px 48px rgba(0,0,0,0.5)',
         overflow: 'hidden',
-        width: 'min(360px, calc(100vw - 20px))',
+        width: 'min(400px, calc(100vw - 20px))',
       }}
     >
       {/* Source buttons */}
@@ -229,6 +260,7 @@ export function AudioInitBar({ docked = false }: { docked?: boolean }) {
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: i * 0.05 }}
             onClick={() => handleConnect(s.type)}
+            title={s.hint}
             disabled={connecting}
             style={{
               flex: 1,
@@ -262,9 +294,6 @@ export function AudioInitBar({ docked = false }: { docked?: boolean }) {
           >
             <span style={{ fontSize: 14 }}>{s.icon}</span>
             <span>{s.label}</span>
-            {s.type === 'system' && (
-              <span style={{ fontSize: 8, opacity: 0.5, lineHeight: '10px' }}>Chrome recommended</span>
-            )}
           </motion.button>
         ))}
         <button
@@ -285,6 +314,22 @@ export function AudioInitBar({ docked = false }: { docked?: boolean }) {
           ×
         </button>
       </div>
+
+      {inputs && (
+        <div className="pc-sound">
+          <p>No PC-sound input found. Turn one on once, then press PC sound again:</p>
+          <ol>
+            <li><b>Windows:</b> Win+R, run <code>mmsys.cpl</code>, Recording tab, right-click → Show Disabled Devices, enable <b>Stereo Mix</b>. No Stereo Mix, or USB/Bluetooth speakers: use <a href="https://vb-audio.com/Cable/" target="_blank" rel="noreferrer">VB-CABLE</a>.</li>
+            <li><b>Mac:</b> install <a href="https://existential.audio/blackhole/" target="_blank" rel="noreferrer">BlackHole</a> and play through a Multi-Output Device that includes it.</li>
+            <li><b>Linux:</b> in Firefox, pick the &ldquo;Monitor of&rdquo; input.</li>
+          </ol>
+          <p>Nothing to install: <b>Share</b> a tab that is playing, with tab audio switched on (Chrome or Edge).</p>
+          {inputs.length > 0 && <p>Or pick an input yourself:</p>}
+          {inputs.map(i => (
+            <button key={i.id} onClick={() => connectInput(i)} disabled={connecting}>{i.label}</button>
+          ))}
+        </div>
+      )}
 
       {/* Status message */}
       <AnimatePresence>

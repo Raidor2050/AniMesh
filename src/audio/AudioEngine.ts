@@ -4,7 +4,7 @@ import { CombTracker } from './combTracker'
 import { computeFreeGrid, computeLockedGrid, Grid } from './grid'
 import { useAudioStore } from '../state/stores'
 
-export type AudioSourceType = 'none' | 'mic' | 'file' | 'demo' | 'system'
+export type AudioSourceType = 'none' | 'mic' | 'device' | 'file' | 'demo' | 'system'
 
 // Research-backed band ranges (mel-scale inspired, musical frequency groups)
 const BAND_RANGES: [number, number][] = [
@@ -138,7 +138,7 @@ export class AudioEngine {
     this.outputGain.connect(this.ctx.destination)
   }
 
-  async setSource(type: AudioSourceType, file?: File): Promise<boolean> {
+  async setSource(type: AudioSourceType, file?: File, deviceId?: string): Promise<boolean> {
     await this.init()
     if (!this.ctx || !this.analyser) return false
 
@@ -147,7 +147,8 @@ export class AudioEngine {
 
     try {
       switch (type) {
-        case 'mic': return this.connectMic(gen)
+        case 'mic': return await this.connectMic(gen)
+        case 'device': return deviceId ? await this.connectMic(gen, deviceId) : false
         case 'file': return file ? await this.connectFile(file, gen) : false
         case 'demo': return this.connectDemo(gen)
         case 'system': return await this.connectSystem(gen)
@@ -162,21 +163,31 @@ export class AudioEngine {
     }
   }
 
-  private async connectMic(gen: number): Promise<boolean> {
+  /** Microphone, or with a deviceId a chosen input such as a PC-sound loopback. */
+  private async connectMic(gen: number, deviceId?: string): Promise<boolean> {
     if (!this.ctx || !this.masterGain) return false
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: {
         echoCancellation: false,
         noiseSuppression: false,
         autoGainControl: false,
-        channelCount: 1,
+        channelCount: deviceId ? { ideal: 2 } : 1,
+        ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
       }
     })
     if (gen !== this.generation) { stream.getTracks().forEach(t => t.stop()); return false }
     this.micStream = stream
     this.source = this.ctx.createMediaStreamSource(stream)
     this.source.connect(this.masterGain)
-    this.sourceType = 'mic'
+    this.sourceType = deviceId ? 'device' : 'mic'
+    // unplugged or disabled mid-session
+    const track = stream.getAudioTracks()[0]
+    if (track) track.onended = () => {
+      if (this.micStream !== stream) return
+      this.disconnect()
+      this.sourceType = 'none'
+      this.syncSourceType()
+    }
     // Mic: analyser sees the signal, outputGain=0 prevents echo through speakers
     this.outputGain?.gain.setValueAtTime(0, this.ctx.currentTime)
     return true

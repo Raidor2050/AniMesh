@@ -220,7 +220,7 @@ export const useShaderStore = create<ShaderStore>((set) => ({
 type BPMMode = 'auto' | 'manual' | 'tap'
 
 interface AudioStore {
-  sourceType: 'none' | 'mic' | 'file' | 'demo' | 'system'
+  sourceType: 'none' | 'mic' | 'device' | 'file' | 'demo' | 'system'
   bpmMode: BPMMode
   manualBpm: number
   setSourceType: (type: AudioStore['sourceType']) => void

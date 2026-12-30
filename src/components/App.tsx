@@ -18,7 +18,7 @@ import { announce } from '../a11y/announcer'
 import { randomShader, cycleShader, randomVisual, cycleVisual } from '../state/shaderActions'
 
 // Loaded on first use to keep the first paint light.
-const LeftPanel = lazy(() => import('./LeftPanel').then(m => ({ default: m.LeftPanel })))
+const Library = lazy(() => import('./Library').then(m => ({ default: m.Library })))
 const ShaderCreator = lazy(() => import('./ShaderCreator').then(m => ({ default: m.ShaderCreator })))
 const CommandPalette = lazy(() => import('./CommandPalette').then(m => ({ default: m.CommandPalette })))
 const TutorialOverlay = lazy(() => import('./TutorialOverlay').then(m => ({ default: m.TutorialOverlay })))
@@ -140,7 +140,7 @@ export function App() {
         {bootComplete && !immersive && <Inspector />}
         {bootComplete && immersive && <AudioInitBar />}
         <Suspense fallback={null}>
-          {bootComplete && libraryUsed && !immersive && <LeftPanel />}
+          {bootComplete && libraryUsed && !immersive && <Library />}
           {bootComplete && creatorOpen && !immersive && <ShaderCreator />}
           {commandPaletteOpen && <CommandPalette />}
           {bootComplete && tutorialOpen && <TutorialOverlay />}

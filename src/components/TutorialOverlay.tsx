@@ -51,7 +51,7 @@ const STEPS: TutorialStep[] = [
     title: 'Connect Audio',
     kicker: 'The visual engine needs a signal',
     blurb:
-      'Tap “Connect Audio Source” in the bottom bar to feed the visuals. Pick Demo (synthetic), Mic, System audio, or a File. Nothing plays until a source is connected.',
+      'Tap “Connect Audio Source” in the bottom bar to feed the visuals. Pick PC sound (no screen sharing), Mic, a shared tab or screen, a File, or the Demo. Nothing plays until a source is connected.',
     keys: ['D'],
     accent: '#22C55E',
     target: 'audio',
