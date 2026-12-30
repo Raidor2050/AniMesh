@@ -298,3 +298,35 @@ html[data-idle] body { cursor: none; }
 .set-progress { width: 100%; height: 6px; accent-color: #818CF8; }
 .settings-btn { position: relative; }
 .update-dot { position: absolute; top: 7px; right: 7px; width: 8px; height: 8px; border-radius: 50%; background: #34D399; }
+
+/* ——— Beat sync picker ——— */
+.dock-wrap { flex-direction: column; align-items: center; gap: 8px; }
+.beat-sync {
+  display: flex; align-items: center; justify-content: center; gap: 4px; padding: 5px 8px; pointer-events: auto;
+  background: rgba(12,12,18,0.82); border: 1px solid rgba(129,140,248,0.4); border-radius: 14px;
+}
+.beat-sync button {
+  min-width: 42px; height: 34px; border-radius: 9px; background: var(--surface-1); color: var(--text-1);
+  font: 700 15px var(--font-mono);
+}
+.beat-sync button:hover { background: var(--surface-3); }
+.beat-sync button[aria-pressed="true"] { background: #6366F1; color: #fff; box-shadow: 0 0 16px rgba(99,102,241,0.7); }
+.beat-label { padding: 0 6px; font-size: 10px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #A5B4FC; }
+.beat-count { min-width: 26px; text-align: center; font: 700 14px var(--font-mono); color: #34D399; }
+.beat-sync.big { gap: 6px; padding: 8px; }
+.beat-sync.big button { flex: 1; min-width: 0; height: 46px; font-size: 18px; }
+.beat-sync.big .beat-label { display: none; }
+.inspector { bottom: 128px; }
+.set-wide { width: 100%; margin-top: 12px; padding: 12px; font-size: 14px; }
+.set-wide kbd { margin-left: 8px; font: 11px var(--font-mono); opacity: 0.6; }
+.borderless-hint {
+  position: absolute; top: 24px; left: 50%; transform: translateX(-50%); z-index: 40; pointer-events: none; white-space: nowrap;
+  padding: 8px 14px; border-radius: 10px; background: rgba(0,0,0,0.65); font-size: 12px; color: #fff;
+  animation: hint-out 3.5s forwards;
+}
+@keyframes hint-out { 0%, 70% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
+@media (max-width: 720px) {
+  .beat-label, .beat-count { display: none; }
+  .beat-sync button { min-width: 36px; }
+  .inspector { bottom: 214px; }
+}

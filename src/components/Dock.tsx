@@ -3,6 +3,7 @@ import { useUIStore, useShaderStore, audioDataBridge, InspectorTab } from '../st
 import { randomVisual, cycleVisual } from '../state/shaderActions'
 import { AudioInitBar } from './AudioInitPanel'
 import { Icon, IconName } from './Icon'
+import { BeatSync } from './BeatSync'
 
 const TABS: { id: InspectorTab; label: string; icon: IconName }[] = [
   { id: 'tune', label: 'Tune', icon: 'sliders' },
@@ -49,6 +50,7 @@ export function Dock() {
 
   return (
     <div className="dock-wrap chrome">
+      <BeatSync />
       <nav className="dock" aria-label="Main controls">
         <div className="dock-group">
           <button className="dock-btn" onClick={() => cycleVisual(-1)} aria-label="Previous visual" title="Previous ([)">

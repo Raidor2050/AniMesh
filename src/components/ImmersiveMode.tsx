@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useUIStore, useShaderStore, audioDataBridge } from '../state/stores'
 import { randomVisual, cycleVisual } from '../state/shaderActions'
 import { colors, typography, spacing, radii } from '../ui/tokens'
+import { BeatSync } from './BeatSync'
 
 const HUD_HIDE_DELAY = 2500
 
@@ -45,11 +46,8 @@ function IconButton({ label, glyph, onClick, ariaLabel }: {
 export function ImmersiveMode() {
   const immersive = useUIStore(s => s.immersive)
   const toggleImmersive = useUIStore(s => s.toggleImmersive)
-  const autoCycleBeats = useUIStore(s => s.autoCycleBeats)
-  const setAutoCycleBeats = useUIStore(s => s.setAutoCycleBeats)
   const activeVisual = useShaderStore(s => s.activeVisual)
   const [showHUD, setShowHUD] = useState(false)
-  const [beatCountdown, setBeatCountdown] = useState<number | null>(null)
   const [navVisible, setNavVisible] = useState(true)
   const hideTimerRef = useRef<number | null>(null)
 
@@ -92,15 +90,6 @@ export function ImmersiveMode() {
       document.body.style.cursor = 'default'
     }
   }, [immersive])
-
-  // countdown for the HUD; the switching itself lives in useAutopilot
-  useEffect(() => {
-    if (!immersive || autoCycleBeats === 0) { setBeatCountdown(null); return }
-    const id = setInterval(() => {
-      setBeatCountdown(autoCycleBeats - (audioDataBridge.snapshot.beatCount % autoCycleBeats))
-    }, 200)
-    return () => clearInterval(id)
-  }, [immersive, autoCycleBeats])
 
   if (!immersive) return null
 
@@ -175,7 +164,7 @@ export function ImmersiveMode() {
         paddingBottom: 'env(safe-area-inset-bottom)',
         background: 'linear-gradient(0deg, rgba(0,0,0,0.5) 0%, transparent 100%)',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
-        gap: 12,
+        gap: 12, flexWrap: 'wrap',
         paddingLeft: 'env(safe-area-inset-left)',
         paddingRight: 'env(safe-area-inset-right)',
         opacity: showHUD && navVisible ? 1 : 0,
@@ -185,45 +174,7 @@ export function ImmersiveMode() {
         <IconButton label="PREV" glyph="‹" ariaLabel="Previous visual" onClick={() => cycleVisual(-1)} />
         <IconButton label="RANDOM" glyph="∴" ariaLabel="Random visual" onClick={randomVisual} />
         <IconButton label="NEXT" glyph="›" ariaLabel="Next visual" onClick={() => cycleVisual(1)} />
-        {/* Auto-transition control: cycles effort 4 -> 8 -> 16 -> 32 -> OFF */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <button
-            type="button"
-            onClick={() => setAutoCycleBeats(autoCycleBeats === 0 ? 4 : autoCycleBeats === 4 ? 8 : autoCycleBeats === 8 ? 16 : autoCycleBeats === 16 ? 32 : 0)}
-            aria-label={`Auto transition every ${autoCycleBeats === 0 ? 'off' : autoCycleBeats + ' beats'}`}
-            style={{
-              display: 'flex', alignItems: 'center', gap: 6,
-              minHeight: 44, padding: '0 14px',
-              background: autoCycleBeats !== 0 ? 'rgba(99,102,241,0.25)' : 'rgba(0,0,0,0.45)',
-              border: autoCycleBeats !== 0 ? '1px solid rgba(99,102,241,0.55)' : '1px solid rgba(255,255,255,0.12)',
-              borderRadius: radii.md,
-              color: colors.text.primary,
-              fontFamily: typography.families.mono,
-              fontSize: 12, fontWeight: 600, letterSpacing: '0.02em',
-              cursor: 'pointer',
-              backdropFilter: 'blur(12px)',
-              WebkitTapHighlightColor: 'transparent',
-              touchAction: 'manipulation',
-              transition: 'background 0.15s ease, border-color 0.15s ease, transform 0.1s ease',
-            }}
-            onMouseEnter={e => { e.currentTarget.style.background = 'rgba(99,102,241,0.4)' }}
-            onMouseLeave={e => { e.currentTarget.style.background = autoCycleBeats !== 0 ? 'rgba(99,102,241,0.25)' : 'rgba(0,0,0,0.45)' }}
-            onMouseDown={e => { e.currentTarget.style.transform = 'scale(0.96)' }}
-            onMouseUp={e => { e.currentTarget.style.transform = 'scale(1)' }}
-          >
-            <span style={{ fontSize: 16, lineHeight: 1 }}>⟳</span>
-            <span>AUTO {autoCycleBeats === 0 ? 'OFF' : `${autoCycleBeats}▸`}</span>
-          </button>
-          {autoCycleBeats !== 0 && beatCountdown !== null && (
-            <span style={{
-              fontFamily: typography.families.mono,
-              fontSize: 11, fontWeight: 500, letterSpacing: '0.06em',
-              color: beatCountdown <= 1 ? colors.accent.glow : colors.text.disabled,
-            }}>
-              next {Math.max(beatCountdown, 1)}
-            </span>
-          )}
-        </div>
+        <BeatSync />
       </div>
 
       {/* Bottom-right: toggle showing/hiding the Prev / Next / Auto buttons.

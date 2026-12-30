@@ -13,6 +13,7 @@ import { isDesktop } from '../desktop'
 import { useSettings } from '../state/settings'
 import '../state/updates'
 import { ImmersiveMode } from './ImmersiveMode'
+import { Borderless } from './Borderless'
 import { A11yAnnouncer } from './A11yAnnouncer'
 import { ErrorBoundary } from './ErrorBoundary'
 import { PerformanceOverlay } from './PerformanceOverlay'
@@ -42,6 +43,7 @@ export function App() {
   const commandPaletteOpen = useUIStore(s => s.commandPaletteOpen)
   const toggleTutorial = useUIStore(s => s.toggleTutorial)
   const settingsOpen = useUIStore(s => s.settingsOpen)
+  const borderless = useUIStore(s => s.borderless)
 
   // Windows app: start listening to the PC without a click
   useEffect(() => {
@@ -70,7 +72,8 @@ export function App() {
       const isInput = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA'
 
       if (e.key === 'Escape') {
-        if (store.settingsOpen) store.toggleSettings()
+        if (store.borderless) store.setBorderless(false)
+        else if (store.settingsOpen) store.toggleSettings()
         else if (store.commandPaletteOpen) store.toggleCommandPalette()
         else if (store.creatorOpen) store.toggleCreator()
         else if (store.browserOpen) store.toggleBrowser()
@@ -106,6 +109,7 @@ export function App() {
       // where Space has to press the focused button)
       if (!isInput && !store.settingsOpen && !e.metaKey && !e.ctrlKey && !e.altKey) {
         if (e.key === ',') store.toggleSettings()
+        if (e.key === 'b') store.setBorderless(!store.borderless)
         // Space: shuffle across shaders AND SVG objects — works in normal and
         // immersive modes (crossfade handled by the renderer transition queue).
         if (e.code === 'Space') {
@@ -157,11 +161,11 @@ export function App() {
           <CanvasLayer />
           <SvgObjectLayer />
         </ErrorBoundary>
-        <ImmersiveMode />
+        {borderless ? <Borderless /> : <ImmersiveMode />}
         {bootComplete && !immersive && <TopBar />}
         {bootComplete && !immersive && <Dock />}
         {bootComplete && !immersive && <Inspector />}
-        {bootComplete && immersive && <AudioInitBar />}
+        {bootComplete && immersive && !borderless && <AudioInitBar />}
         <Suspense fallback={null}>
           {bootComplete && libraryUsed && !immersive && <Library />}
           {bootComplete && creatorOpen && !immersive && <ShaderCreator />}
@@ -169,7 +173,7 @@ export function App() {
           {bootComplete && settingsOpen && <SettingsMenu />}
           {bootComplete && tutorialOpen && <TutorialOverlay />}
         </Suspense>
-        <PerformanceOverlay />
+        {!borderless && <PerformanceOverlay />}
         <A11yAnnouncer />
       </div>
     </ErrorBoundary>

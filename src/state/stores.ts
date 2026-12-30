@@ -25,6 +25,9 @@ function createDefaultSnapshot(): AudioSnapshot {
   }
 }
 
+export const BEAT_COUNTS = [0, 4, 8, 16, 32, 64] as const
+export type BeatCount = typeof BEAT_COUNTS[number]
+
 export type InspectorTab = 'tune' | 'react' | 'scope'
 
 interface UIStore {
@@ -40,14 +43,19 @@ interface UIStore {
   perfVisible: boolean
   tutorialOpen: boolean
   settingsOpen: boolean
+  /** full screen with nothing but the visuals */
+  borderless: boolean
+  setBorderless: (v: boolean) => void
+  /** beats between automatic changes; 0 turns them off */
+  syncBeats: (beats: BeatCount) => void
   toggleSettings: () => void
   /** auto-transition interval in beats for immersive mode: 0 = off */
-  autoCycleBeats: 0 | 4 | 8 | 16 | 32
+  autoCycleBeats: BeatCount
   /** change visuals on the beat outside full screen too */
   autopilot: boolean
   toggleAutopilot: () => void
   setBootComplete: (v: boolean) => void
-  setAutoCycleBeats: (beats: 0 | 4 | 8 | 16 | 32) => void
+  setAutoCycleBeats: (beats: BeatCount) => void
   toggleTutorial: () => void
   toggleImmersive: () => void
   toggleBrowser: () => void
@@ -68,7 +76,7 @@ const reducedMotionDefault = typeof window !== 'undefined'
 
 function savedBeats(): UIStore['autoCycleBeats'] {
   const n = Number(safeGetItem('animesh-auto-beats') ?? 16)
-  return n === 0 || n === 4 || n === 8 || n === 32 ? n : 16
+  return BEAT_COUNTS.find(b => b === n) ?? 16
 }
 
 export const useUIStore = create<UIStore>((set) => ({
@@ -84,6 +92,15 @@ export const useUIStore = create<UIStore>((set) => ({
   perfVisible: false,
   tutorialOpen: false,
   settingsOpen: false,
+  borderless: false,
+  setBorderless: (borderless) => set({
+    borderless, immersive: borderless,
+    settingsOpen: false, browserOpen: false, creatorOpen: false, commandPaletteOpen: false, tutorialOpen: false,
+  }),
+  syncBeats: (beats) => {
+    safeSetItem('animesh-auto-beats', String(beats))
+    set({ autoCycleBeats: beats, autopilot: beats > 0 })
+  },
   toggleSettings: () => set((s) => ({ settingsOpen: !s.settingsOpen, browserOpen: false, creatorOpen: false, commandPaletteOpen: false })),
   autoCycleBeats: savedBeats(),
   autopilot: false,
@@ -94,7 +111,7 @@ export const useUIStore = create<UIStore>((set) => ({
     set({ autoCycleBeats })
   },
   toggleTutorial: () => set((s) => ({ tutorialOpen: !s.tutorialOpen })),
-  toggleImmersive: () => set((s) => ({ immersive: !s.immersive, browserOpen: false, creatorOpen: false, commandPaletteOpen: false })),
+  toggleImmersive: () => set((s) => ({ immersive: !s.immersive, borderless: false, browserOpen: false, creatorOpen: false, commandPaletteOpen: false })),
   toggleBrowser: () => set((s) => ({ browserOpen: !s.browserOpen, creatorOpen: false, panelTab: s.browserOpen ? null : 'browser' })),
   toggleCreator: () => set((s) => ({ creatorOpen: !s.creatorOpen, browserOpen: false, panelTab: s.creatorOpen ? null : 'creator' })),
   toggleCommandPalette: () => set((s) => ({ commandPaletteOpen: !s.commandPaletteOpen })),

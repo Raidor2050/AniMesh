@@ -123,6 +123,7 @@ const SHORTCUT_GROUPS: { group: string; items: { keys: string[]; label: string }
     items: [
       { keys: ['Space'], label: 'Blend into a random visual' },
       { keys: [','], label: 'Settings' },
+      { keys: ['B'], label: 'Borderless full screen' },
       { keys: ['[', ']'], label: 'Prev / Next shader' },
       { keys: ['←', '→'], label: 'Shuffle visuals (fullscreen)' },
     ],

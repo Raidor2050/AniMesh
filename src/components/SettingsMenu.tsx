@@ -4,13 +4,13 @@ import { useSettings, Settings } from '../state/settings'
 import { useUpdates } from '../state/updates'
 import { isDesktop, DOWNLOAD_URL } from '../desktop'
 import { Icon } from './Icon'
+import { BeatSync } from './BeatSync'
 
 const STYLES: { id: Settings['transitionStyle']; label: string }[] = [
   { id: 'melt', label: 'Melt' },
   { id: 'fade', label: 'Crossfade' },
   { id: 'cut', label: 'Cut' },
 ]
-const BEATS = [0, 4, 8, 16, 32] as const
 
 function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
@@ -68,10 +68,7 @@ function Updates() {
 
 export function SettingsMenu() {
   const close = useUIStore(s => s.toggleSettings)
-  const beats = useUIStore(s => s.autoCycleBeats)
-  const setBeats = useUIStore(s => s.setAutoCycleBeats)
-  const autopilot = useUIStore(s => s.autopilot)
-  const toggleAutopilot = useUIStore(s => s.toggleAutopilot)
+  const setBorderless = useUIStore(s => s.setBorderless)
   const perf = useUIStore(s => s.perfVisible)
   const togglePerf = useUIStore(s => s.togglePerf)
   const { transitionStyle, transitionSeconds, autoListen, set } = useSettings()
@@ -100,6 +97,15 @@ export function SettingsMenu() {
           </button>
         </header>
         <div className="settings-body">
+          <button className="set-action set-wide" onClick={() => setBorderless(true)}>
+            Borderless full screen <kbd>B</kbd>
+          </button>
+          <p className="set-note">Only the visuals: no window frame, controls or cursor. Esc brings them back.</p>
+
+          <h3>Beat sync</h3>
+          <BeatSync className="big" />
+          <p className="set-note">Blend into a new visual every 4 to 64 beats of the music.</p>
+
           <h3>Transitions (Space)</h3>
           <div className="set-row">
             <span>Style</span>
@@ -114,18 +120,6 @@ export function SettingsMenu() {
             <input type="range" min={0.5} max={6} step={0.5} value={transitionSeconds} disabled={transitionStyle === 'cut'} onChange={e => set({ transitionSeconds: Number(e.target.value) })} />
             <output>{transitionSeconds}s</output>
           </label>
-
-          <h3>Auto change</h3>
-          <Toggle label="Change visuals on the beat" checked={autopilot} onChange={toggleAutopilot} />
-          <div className="set-row">
-            <span>Every</span>
-            <div className="seg" role="group" aria-label="Beats between changes">
-              {BEATS.map(n => (
-                <button key={n} aria-pressed={beats === n} onClick={() => setBeats(n)}>{n || 'Off'}</button>
-              ))}
-            </div>
-          </div>
-          <p className="set-note">Counted in beats. Also applies in full screen.</p>
 
           <h3>General</h3>
           {isDesktop && <Toggle label="Listen to PC sound on launch" checked={autoListen} onChange={v => set({ autoListen: v })} />}
