@@ -9,6 +9,8 @@ export function BeatSync({ className = '' }: { className?: string }) {
   const beats = useUIStore(s => s.autoCycleBeats)
   const running = useUIStore(s => s.autopilot || s.immersive)
   const syncBeats = useUIStore(s => s.syncBeats)
+  const resync = useUIStore(s => s.resync)
+  const syncedAt = useUIStore(s => s.syncedAt)
   const active = running ? beats : 0
   const countRef = useRef<HTMLSpanElement>(null)
 
@@ -27,7 +29,7 @@ export function BeatSync({ className = '' }: { className?: string }) {
       el.textContent = String(active - (now - start))
     }, 120)
     return () => window.clearInterval(timer)
-  }, [active])
+  }, [active, syncedAt])
 
   return (
     <div className={`beat-sync ${className}`} role="group" aria-label="Change visuals every so many beats">
@@ -38,6 +40,9 @@ export function BeatSync({ className = '' }: { className?: string }) {
         </button>
       ))}
       <span ref={countRef} className="beat-count" title="Beats until the next change" />
+      <button className="beat-resync" onClick={resync} title="Press on the first beat of a bar to restart the count there (S)">
+        Sync
+      </button>
     </div>
   )
 }

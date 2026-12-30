@@ -124,6 +124,7 @@ const SHORTCUT_GROUPS: { group: string; items: { keys: string[]; label: string }
       { keys: ['Space'], label: 'Blend into a random visual' },
       { keys: [','], label: 'Settings' },
       { keys: ['B'], label: 'Borderless full screen' },
+      { keys: ['S'], label: 'Sync the beat count' },
       { keys: ['[', ']'], label: 'Prev / Next shader' },
       { keys: ['←', '→'], label: 'Shuffle visuals (fullscreen)' },
     ],

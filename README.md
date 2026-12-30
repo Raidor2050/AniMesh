@@ -15,7 +15,7 @@ Hears your PC sound as soon as it opens: no Stereo Mix, cables or screen sharing
 - **F11** full screen, **Ctrl+Shift+M** move to the next display (projector, TV)
 - **AUTO** changes visuals on the beat; starred visuals play as your playlist
 - **Borderless full screen** (Settings, or `B`): only the visuals, no window frame, controls or cursor
-- **Beat sync**: a new visual every 4, 8, 16, 32 or 64 beats
+- **Beat sync**: a new visual every 4, 8, 16, 32 or 64 beats; press **Sync** (or `S`) on a downbeat to line the count up with the music
 - **Settings** (gear icon, or `,`): transition style and length, and **in-app updates** (version 1.1.0 and later; from 1.0.0, download the new installer once)
 - Keeps the screen awake and keeps animating while you work in other windows
 
@@ -121,6 +121,7 @@ Fullscreen shader with proximity-reveal HUD:
 | `Space` | Blend into a random visual |
 | `,` | Settings |
 | `B` | Borderless full screen |
+| `S` | Sync the beat count |
 
 ---
 

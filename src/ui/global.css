@@ -330,3 +330,8 @@ html[data-idle] body { cursor: none; }
   .beat-sync button { min-width: 36px; }
   .inspector { bottom: 214px; }
 }
+
+.beat-sync button.beat-resync { min-width: 58px; margin-left: 4px; background: transparent; border: 1px solid #34D399; color: #34D399; text-transform: uppercase; font-size: 12px; letter-spacing: 0.08em; }
+.beat-sync button.beat-resync:active { background: #34D399; color: #06251a; }
+.beat-sync.big button.beat-resync { flex: 1.4; font-size: 13px; }
+@media (max-width: 420px) { .beat-sync { gap: 2px; padding: 4px; } .beat-sync button { min-width: 32px; font-size: 13px; } .beat-sync button.beat-resync { min-width: 46px; margin-left: 0; } }

@@ -110,6 +110,7 @@ export function App() {
       if (!isInput && !store.settingsOpen && !e.metaKey && !e.ctrlKey && !e.altKey) {
         if (e.key === ',') store.toggleSettings()
         if (e.key === 'b') store.setBorderless(!store.borderless)
+        if (e.key === 's' && !e.repeat) store.resync()
         // Space: shuffle across shaders AND SVG objects — works in normal and
         // immersive modes (crossfade handled by the renderer transition queue).
         if (e.code === 'Space') {

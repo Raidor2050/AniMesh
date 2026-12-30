@@ -49,6 +49,9 @@ interface UIStore {
   /** beats between automatic changes; 0 turns them off */
   syncBeats: (beats: BeatCount) => void
   toggleSettings: () => void
+  /** bumped by the Sync button: the beat count starts again from that moment */
+  syncedAt: number
+  resync: () => void
   /** auto-transition interval in beats for immersive mode: 0 = off */
   autoCycleBeats: BeatCount
   /** change visuals on the beat outside full screen too */
@@ -93,6 +96,13 @@ export const useUIStore = create<UIStore>((set) => ({
   tutorialOpen: false,
   settingsOpen: false,
   borderless: false,
+  syncedAt: 0,
+  resync: () => set((s) => ({
+    syncedAt: s.syncedAt + 1,
+    // pressing Sync while changes are off starts them
+    autoCycleBeats: s.autoCycleBeats || 16,
+    autopilot: s.autopilot || !s.immersive || s.autoCycleBeats === 0,
+  })),
   setBorderless: (borderless) => set({
     borderless, immersive: borderless,
     settingsOpen: false, browserOpen: false, creatorOpen: false, commandPaletteOpen: false, tutorialOpen: false,

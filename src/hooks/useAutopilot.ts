@@ -11,6 +11,8 @@ export function useAutopilot() {
   const autopilot = useUIStore(s => s.autopilot)
   const beats = useUIStore(s => s.autoCycleBeats)
 
+  const syncedAt = useUIStore(s => s.syncedAt)
+
   useEffect(() => {
     if (!(immersive || autopilot) || beats === 0) return
     let last = audioDataBridge.snapshot.beatCount
@@ -32,5 +34,5 @@ export function useAutopilot() {
     }
     raf = requestAnimationFrame(loop)
     return () => cancelAnimationFrame(raf)
-  }, [immersive, autopilot, beats])
+  }, [immersive, autopilot, beats, syncedAt])
 }
