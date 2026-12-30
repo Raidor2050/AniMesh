@@ -1,7 +1,20 @@
+/** Where the Windows app's updater is up to. */
+export type UpdateStatus =
+  | { state: 'idle' | 'checking' | 'latest' }
+  | { state: 'available' | 'ready'; version: string }
+  | { state: 'downloading'; percent: number }
+  | { state: 'error'; message: string }
+
 /** Bridge the Windows app exposes (desktop/preload.cjs); absent in a browser. */
 declare global {
   interface Window {
-    animeshDesktop?: { ready: () => void }
+    animeshDesktop?: {
+      ready: () => void
+      checkForUpdates: () => void
+      downloadUpdate: () => void
+      installUpdate: () => void
+      onUpdate: (listener: (status: UpdateStatus) => void) => void
+    }
   }
 }
 

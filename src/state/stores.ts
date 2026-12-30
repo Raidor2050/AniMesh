@@ -39,6 +39,8 @@ interface UIStore {
   streamPreset: 'stream' | 'spectrum' | 'bars' | 'oscilloscope' | 'radial' | 'mirror' | 'wavebars' | 'meter' | 'vectorscope'
   perfVisible: boolean
   tutorialOpen: boolean
+  settingsOpen: boolean
+  toggleSettings: () => void
   /** auto-transition interval in beats for immersive mode: 0 = off */
   autoCycleBeats: 0 | 4 | 8 | 16 | 32
   /** change visuals on the beat outside full screen too */
@@ -64,6 +66,11 @@ const reducedMotionDefault = typeof window !== 'undefined'
   ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
   : false
 
+function savedBeats(): UIStore['autoCycleBeats'] {
+  const n = Number(safeGetItem('animesh-auto-beats') ?? 16)
+  return n === 0 || n === 4 || n === 8 || n === 32 ? n : 16
+}
+
 export const useUIStore = create<UIStore>((set) => ({
   bootComplete: false,
   immersive: false,
@@ -76,11 +83,16 @@ export const useUIStore = create<UIStore>((set) => ({
   streamPreset: 'stream',
   perfVisible: false,
   tutorialOpen: false,
-  autoCycleBeats: 16,
+  settingsOpen: false,
+  toggleSettings: () => set((s) => ({ settingsOpen: !s.settingsOpen, browserOpen: false, creatorOpen: false, commandPaletteOpen: false })),
+  autoCycleBeats: savedBeats(),
   autopilot: false,
   toggleAutopilot: () => set((s) => ({ autopilot: !s.autopilot, autoCycleBeats: s.autoCycleBeats || 16 })),
   setBootComplete: (v) => set({ bootComplete: v }),
-  setAutoCycleBeats: (autoCycleBeats) => set({ autoCycleBeats }),
+  setAutoCycleBeats: (autoCycleBeats) => {
+    safeSetItem('animesh-auto-beats', String(autoCycleBeats))
+    set({ autoCycleBeats })
+  },
   toggleTutorial: () => set((s) => ({ tutorialOpen: !s.tutorialOpen })),
   toggleImmersive: () => set((s) => ({ immersive: !s.immersive, browserOpen: false, creatorOpen: false, commandPaletteOpen: false })),
   toggleBrowser: () => set((s) => ({ browserOpen: !s.browserOpen, creatorOpen: false, panelTab: s.browserOpen ? null : 'browser' })),

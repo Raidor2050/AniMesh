@@ -15,12 +15,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Tag must match the app version (the updater compares them)
+        shell: bash
+        run: test "v$(node -p "require('./desktop/package.json').version")" = "$GITHUB_REF_NAME"
       - run: npm ci
       - run: npm run build
       - run: npm ci
         working-directory: desktop
       - run: npm run dist
         working-directory: desktop
-      - run: gh release create "$env:GITHUB_REF_NAME" desktop/out/AniMesh-Setup.exe --title "AniMesh $env:GITHUB_REF_NAME for Windows" --generate-notes
+      - run: gh release create "$env:GITHUB_REF_NAME" desktop/out/AniMesh-Setup.exe desktop/out/AniMesh-Setup.exe.blockmap desktop/out/latest.yml --title "AniMesh $env:GITHUB_REF_NAME for Windows" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}

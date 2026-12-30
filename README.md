@@ -14,6 +14,7 @@ Hears your PC sound as soon as it opens: no Stereo Mix, cables or screen sharing
 
 - **F11** full screen, **Ctrl+Shift+M** move to the next display (projector, TV)
 - **AUTO** changes visuals on the beat; starred visuals play as your playlist
+- **Settings** (gear icon, or `,`): transition style and length, auto change, and **in-app updates** (version 1.1.0 and later; from 1.0.0, download the new installer once)
 - Keeps the screen awake and keeps animating while you work in other windows
 
 The installer is not code-signed, so Windows SmartScreen may warn: choose **More info → Run anyway**.
@@ -109,13 +110,14 @@ Fullscreen shader with proximity-reveal HUD:
 
 | Key | Action |
 |-----|--------|
-| `B` | Toggle Shader Browser |
+| `?` | Toggle Library |
 | `N` | Open Shader Creator |
 | `F` | Toggle Immersive Mode |
 | `Ctrl+K` | Command Palette |
 | `ESC` | Close active panel/overlay |
 | `←` `→` | Cycle shaders (immersive) |
-| `Space` | Pause/play time (immersive) |
+| `Space` | Blend into a random visual |
+| `,` | Settings |
 
 ---
 

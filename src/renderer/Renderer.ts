@@ -2,6 +2,7 @@
 import { AudioSnapshot, ShaderDefinition, AudioMapping } from '../utils/types'
 import { FeatureGraph, DEFAULT_PROFILE, legacyToRoutes, Route, ParamRanges, MACRO_IDS } from '../mappings/featureGraph'
 import { audioDataBridge, useUIStore } from '../state/stores'
+import { useSettings } from '../state/settings'
 import { ProgramCache } from './programCache'
 import { createStageState, stepStage } from './stageFx'
 import { createPointerState, stepPointer } from './pointerFx'
@@ -207,19 +208,42 @@ void main() {
   fragColor = vec4(color, 1.0);
 }`
 
-// Dual-source crossfade mixer (D3). `uProgress` is eased (smoothstep) so the
-// blend never snaps, and both feeds are full-resolution scene FBOs.
+// Dual-source transition mixer (D3). "Melt" lets the two pictures flow into
+// each other: the outgoing one drifts apart while the new one settles in, and
+// the switch spreads through organic noise, dark areas first. Both ends are exact.
 const BLEND_FRAG = `#version 300 es
 precision highp float;
 in vec2 vUv;
 uniform sampler2D uFrom;
 uniform sampler2D uTo;
 uniform float uProgress;
+uniform float uMelt;
+uniform float uTime;
 out vec4 fragColor;
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+             mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0)), f.x), f.y);
+}
+float fbm(vec2 p) { return 0.6 * noise(p) + 0.3 * noise(p * 2.03) + 0.1 * noise(p * 4.01); }
+
 void main() {
-  vec4 a = texture(uFrom, vUv);
-  vec4 b = texture(uTo, vUv);
-  fragColor = mix(a, b, uProgress);
+  float e = uProgress * uProgress * (3.0 - 2.0 * uProgress);
+  if (uMelt < 0.5) {
+    fragColor = mix(texture(uFrom, vUv), texture(uTo, vUv), e);
+    return;
+  }
+  vec2 q = vUv * 3.0 + uTime * 0.07;
+  vec2 flow = vec2(fbm(q + vec2(5.2, 1.3)), fbm(q + vec2(1.7, 9.2))) - 0.5;
+  vec4 a = texture(uFrom, vUv + flow * 0.22 * e);
+  vec4 b = texture(uTo, vUv - flow * 0.22 * (1.0 - e));
+  float lum = clamp(dot(a.rgb, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);
+  float key = fbm(q * 1.3) * 0.7 + lum * 0.3;
+  float spread = smoothstep(key - 0.3, key + 0.3, e * 1.6 - 0.3);
+  fragColor = mix(a, b, mix(spread, e, 0.4));
 }`
 
 const FALLBACK_FRAG = `#version 300 es
@@ -248,8 +272,13 @@ function shaderRoutesOf(mappings: AudioMapping[], ranges: ParamRanges): Route[] 
   return legacyToRoutes(mappings.map(m => ({ ...m, amount: m.amount * (DAMPED_TARGETS[m.param] ?? 1) })), ranges, 'shader')
 }
 
-// Shader crossfade duration in seconds (D03 spec range is 0.4â€“1.2s).
-const CROSSFADE_SECONDS = 0.7
+function blendValues(from: Record<string, number>, to: Record<string, number>, t: number) {
+  const out: Record<string, number> = { ...to }
+  for (const key in to) {
+    if (key in from) out[key] = from[key] + (to[key] - from[key]) * t
+  }
+  return out
+}
 
 export class Renderer {
   private gl: WebGL2RenderingContext
@@ -271,7 +300,7 @@ export class Renderer {
   private blendProgram: WebGLProgram | null = null
   private bloomLocs: { uTexture: WebGLUniformLocation | null; uTexel: WebGLUniformLocation | null; uRadius: WebGLUniformLocation | null; uThreshold: WebGLUniformLocation | null; uIntensity: WebGLUniformLocation | null } | null = null
   private compositeLocs: Record<string, WebGLUniformLocation | null> | null = null
-  private blendLocs: { uFrom: WebGLUniformLocation | null; uTo: WebGLUniformLocation | null; uProgress: WebGLUniformLocation | null } | null = null
+  private blendLocs: { uFrom: WebGLUniformLocation | null; uTo: WebGLUniformLocation | null; uProgress: WebGLUniformLocation | null; uMelt: WebGLUniformLocation | null; uTime: WebGLUniformLocation | null } | null = null
 
   private cache!: ProgramCache
 
@@ -283,10 +312,19 @@ export class Renderer {
   private baseParams: Record<string, number> = {}
 
   private transition: {
-    from: WebGLProgram
+    /** outgoing scene still rendering; null = a held still frame */
+    from: WebGLProgram | null
     fromUniforms: Map<string, WebGLUniformLocation>
+    /** the outgoing shader's own settings, so it does not jump as it leaves */
+    scene: Record<string, number>
+    mapped: Record<string, number>
+    feedback: WebGLTexture | null
     frac: number
   } | null = null
+  // a switch in the middle of a transition blends from the picture on screen
+  private fboHold: { framebuffer: WebGLFramebuffer; texture: WebGLTexture } | null = null
+  private lastScene: Record<string, number> = {}
+  private lastMapped: Record<string, number> = {}
 
   // Reduced-motion freeze (D29): uTime is locked to the first frame value.
   private frozenTime: number | null = null
@@ -381,6 +419,8 @@ export class Renderer {
           uFrom: gl.getUniformLocation(blendProg, 'uFrom'),
           uTo: gl.getUniformLocation(blendProg, 'uTo'),
           uProgress: gl.getUniformLocation(blendProg, 'uProgress'),
+          uMelt: gl.getUniformLocation(blendProg, 'uMelt'),
+          uTime: gl.getUniformLocation(blendProg, 'uTime'),
         }
         this.hasPostFx = true
       }
@@ -403,6 +443,9 @@ export class Renderer {
     // Cap DPR: 2.0 desktop, 1.5 mobile â€” research-backed for <14ms frame budget
     const isMobile = typeof navigator !== 'undefined' && /Mobi|Android|iPhone/i.test(navigator.userAgent)
     this.dpr = Math.min(dpr, isMobile ? 1.5 : 2.0) * this.adaptiveScale
+    // a held frame cannot survive reallocation
+    this.endTransition()
+    if (this.fboHold) { disposeFBO(this.gl, this.fboHold); this.fboHold = null }
     const rw = Math.floor(w * this.dpr)
     const rh = Math.floor(h * this.dpr)
     this.canvas.width = rw
@@ -418,7 +461,6 @@ export class Renderer {
       // FBO reallocation failed (e.g. texture size exceeded) â€” degrade to
       // direct-to-screen rendering instead of silently binding an incomplete FBO.
       this.hasPostFx = false
-      this.transition = null
       if (this.fboA) disposeFBO(gl, this.fboA)
       if (this.fboB) disposeFBO(gl, this.fboB)
       if (this.fboC) disposeFBO(gl, this.fboC)
@@ -481,22 +523,12 @@ export class Renderer {
     }
 
     const prevUniforms = this.uniforms
-    this.feedbackSize = '' // next feedback shader starts from a clean frame
+    const changed = prog !== prevProgram
+    if (changed) this.beginTransition(prevProgram, prevUniforms)
 
     this.program = prog
     this.uniforms = this.collectUniforms(prog)
     this.baseParams = ok ? { ...def.defaults } : {}
-
-    // Queue a crossfade (D3) when the full post pipeline is up. The old
-    // program rendering continues with its own scene pass, blending into the
-    // new one over CROSSFADE_SECONDS. Program lifetime stays with the cache.
-    // Reduced-motion (D29) disables crossfades â€” hard switch, no motion.
-    const reducedMotion = useUIStore.getState().reducedMotion
-    if (this.hasPostFx && this.fboC && prevProgram && prevProgram !== prog && !reducedMotion) {
-      this.transition = { from: prevProgram, fromUniforms: prevUniforms, frac: 0 }
-    } else {
-      this.transition = null
-    }
 
     // Build param ranges (range-aware route amounts are fractions of these).
     this.ranges = {}
@@ -520,6 +552,42 @@ export class Renderer {
     this.customRoutes.key = ''
     this.graph.reset()
   }
+
+  /** Keep what is on screen alive so the next shader can blend out of it (D3). */
+  private beginTransition(prevProgram: WebGLProgram | null, prevUniforms: Map<string, WebGLUniformLocation>) {
+    const running = this.transition
+    // switched again before a frame was drawn: the outgoing picture is unchanged
+    if (running && running.frac === 0) return
+    const usable = this.hasPostFx && this.fboC && prevProgram && useSettings.getState().transitionStyle !== 'cut'
+    this.endTransition()
+    // the next feedback shader starts from a clean frame; the outgoing one keeps its own
+    const feedback = this.feedbackTex
+    this.feedbackTex = null
+    this.feedbackSize = ''
+    if (!usable) {
+      if (feedback) this.gl.deleteTexture(feedback)
+      return
+    }
+    const state = { fromUniforms: prevUniforms, scene: this.lastScene, mapped: this.lastMapped, frac: 0 }
+    if (running) {
+      const held = this.fboC
+      this.fboC = this.fboHold ?? createFBO(this.gl, this.canvas.width, this.canvas.height)
+      this.fboHold = held
+      if (feedback) this.gl.deleteTexture(feedback)
+      if (this.fboC) this.transition = { ...state, from: null, feedback: null }
+      else { this.fboC = held; this.fboHold = null }
+    } else {
+      this.transition = { ...state, from: prevProgram, feedback }
+    }
+  }
+
+  private endTransition() {
+    if (this.transition?.feedback) this.gl.deleteTexture(this.transition.feedback)
+    this.transition = null
+  }
+
+  /** True while two visuals are blending. */
+  isBlending() { return this.transition !== null }
 
   getLastError(): string | null { return this.lastError }
 
@@ -563,11 +631,10 @@ export class Renderer {
     const bw = Math.max(1, rw >> 1)
     const bh = Math.max(1, rh >> 1)
 
-    // Reduced motion (D29): freeze uTime (and cancel in-flight crossfades).
+    // Reduced motion (D29): freeze uTime. Transitions become a plain fade.
     const reducedMotion = useUIStore.getState().reducedMotion
     if (reducedMotion) {
       this.frozenTime = this.frozenTime ?? time
-      this.transition = null
     } else {
       this.frozenTime = null
     }
@@ -605,7 +672,7 @@ export class Renderer {
 
     this.graph.setBaseParams(mergedBase)
     const graphOut = this.graph.applySnapshot(audio, dt)
-    const mapped: Record<string, number> = { ...mergedBase, ...graphOut }
+    let mapped: Record<string, number> = { ...mergedBase, ...graphOut }
 
     stepPointer(this.pointer, dt)
     // a tap kicks every shader's beat response, not just the composite
@@ -617,30 +684,47 @@ export class Renderer {
     stepStage(this.stage, audio, dt)
     this.frameDt = dt
     const animTime = reducedMotion ? renderTime : this.clock!
+    // Advance the blend. A long frame (shader compile) must not skip ahead.
+    const tr = this.transition
+    let eased = 1
+    if (tr) {
+      tr.frac = Math.min(1, tr.frac + Math.min(dt, 1 / 30) / useSettings.getState().transitionSeconds)
+      eased = tr.frac * tr.frac * (3.0 - 2.0 * tr.frac)
+    }
     // With the post pipeline up, grading happens once in the composite and speed
     // is already folded into the clock, so shaders see neutral values.
     const sceneParams = this.hasPostFx
       ? { ...mapped, speed: 1, intensity: 1, brightness: 1, hueShift: 0, saturation: 1 }
       : mapped
+    this.lastScene = sceneParams
+    this.lastMapped = mapped
+    // grading and bloom glide from the old look to the new one
+    if (tr) mapped = blendValues(tr.mapped, mapped, eased)
 
     gl.bindVertexArray(this.vao)
     if (this.hasPostFx || this.uniforms.has('uAudio')) this.uploadAudio(audio)
 
     if (this.hasPostFx && this.fboA && this.fboB && this.fboC && this.bloomProgram && this.blendProgram && this.compositeProgram && this.bloomLocs && this.blendLocs && this.compositeLocs) {
-      if (this.transition && this.program && this.transition.from !== this.program) {
+      if (tr && this.program) {
         // â”€â”€ Crossfade: dual-scene render (D3) â”€â”€
-        const tr = this.transition
-        tr.frac = Math.min(1, tr.frac + dt / CROSSFADE_SECONDS)
-        const eased = tr.frac * tr.frac * (3.0 - 2.0 * tr.frac)
-
-        // 1. outgoing scene â†’ FBO A
-        gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboA.framebuffer)
-        gl.viewport(0, 0, rw, rh)
-        gl.clear(gl.COLOR_BUFFER_BIT)
-        gl.useProgram(tr.from)
-        this.applyUniforms(tr.from, tr.fromUniforms, animTime, audio, sceneParams, res, mouse, 1 - tr.frac)
-        this.bindSamplers(tr.fromUniforms, rw, rh)
-        gl.drawArrays(gl.TRIANGLES, 0, 6)
+        // 1. outgoing scene → FBO A (a held frame is already drawn)
+        if (tr.from) {
+          gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboA.framebuffer)
+          gl.viewport(0, 0, rw, rh)
+          gl.clear(gl.COLOR_BUFFER_BIT)
+          gl.useProgram(tr.from)
+          this.applyUniforms(tr.from, tr.fromUniforms, animTime, audio, tr.scene, res, mouse, 1 - tr.frac)
+          const own = this.feedbackTex
+          const ownSize = this.feedbackSize
+          this.feedbackTex = tr.feedback
+          this.feedbackSize = tr.feedback ? `${rw}x${rh}` : ''
+          this.bindSamplers(tr.fromUniforms, rw, rh)
+          gl.drawArrays(gl.TRIANGLES, 0, 6)
+          this.captureFeedback(rw, rh, tr.fromUniforms)
+          tr.feedback = this.feedbackTex
+          this.feedbackTex = own
+          this.feedbackSize = ownSize
+        }
 
         // 2. incoming scene â†’ FBO B
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboB.framebuffer)
@@ -658,12 +742,14 @@ export class Renderer {
         gl.clear(gl.COLOR_BUFFER_BIT)
         gl.useProgram(this.blendProgram)
         gl.activeTexture(gl.TEXTURE0)
-        gl.bindTexture(gl.TEXTURE_2D, this.fboA.texture)
+        gl.bindTexture(gl.TEXTURE_2D, tr.from ? this.fboA.texture : this.fboHold!.texture)
         if (this.blendLocs.uFrom) gl.uniform1i(this.blendLocs.uFrom, 0)
         gl.activeTexture(gl.TEXTURE1)
         gl.bindTexture(gl.TEXTURE_2D, this.fboB.texture)
         if (this.blendLocs.uTo) gl.uniform1i(this.blendLocs.uTo, 1)
-        if (this.blendLocs.uProgress) gl.uniform1f(this.blendLocs.uProgress, eased)
+        if (this.blendLocs.uProgress) gl.uniform1f(this.blendLocs.uProgress, tr.frac)
+        if (this.blendLocs.uMelt) gl.uniform1f(this.blendLocs.uMelt, reducedMotion || useSettings.getState().transitionStyle !== 'melt' ? 0 : 1)
+        if (this.blendLocs.uTime) gl.uniform1f(this.blendLocs.uTime, renderTime)
         gl.drawArrays(gl.TRIANGLES, 0, 6)
 
         // 4. bloom from the blended scene via the Kawase chain (D12/D31)
@@ -677,17 +763,13 @@ export class Renderer {
 
         gl.activeTexture(gl.TEXTURE0)
 
-        if (tr.frac >= 1) {
-          this.transition = null
-        }
+        if (tr.frac >= 1) this.endTransition()
 
         // Hint driver: FBO contents consumed, safe to discard tile memory
         const invalidate = [gl.COLOR_ATTACHMENT0]
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboA.framebuffer)
         gl.invalidateFramebuffer(gl.FRAMEBUFFER, invalidate)
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboB.framebuffer)
-        gl.invalidateFramebuffer(gl.FRAMEBUFFER, invalidate)
-        gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboC.framebuffer)
         gl.invalidateFramebuffer(gl.FRAMEBUFFER, invalidate)
         if (this.fboD) {
           gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboD.framebuffer)
@@ -698,7 +780,6 @@ export class Renderer {
           gl.invalidateFramebuffer(gl.FRAMEBUFFER, invalidate)
         }
       } else {
-        this.transition = null
         // Scene pass â†’ FBO A
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboA.framebuffer)
         gl.viewport(0, 0, rw, rh)
@@ -737,7 +818,7 @@ export class Renderer {
       }
     } else {
       // Direct render to screen (no post-processing / crossfade)
-      this.transition = null
+      this.endTransition()
       gl.bindFramebuffer(gl.FRAMEBUFFER, null)
       gl.viewport(0, 0, rw, rh)
       gl.clear(gl.COLOR_BUFFER_BIT)
@@ -759,7 +840,7 @@ export class Renderer {
 
     // Adaptive resolution (D30): settle a few frames first so first-frame
     // compile jank never nukes the scale, then let the controller re-gauge.
-    if (this.frameCount > 30) {
+    if (this.frameCount > 30 && !this.transition) {
       const wallMs = now - this.frameStartMs
       this.adaptive = stepAdaptive(this.adaptive, wallMs, this.gpuSampleMs > 0 ? this.gpuSampleMs : undefined, now)
       if (Math.abs(this.adaptive.scale - this.adaptiveScale) > 0.001) {
@@ -890,9 +971,9 @@ export class Renderer {
   }
 
   /** Copy the just-rendered (still bound) scene so the next frame can read it. */
-  private captureFeedback(rw: number, rh: number) {
+  private captureFeedback(rw: number, rh: number, unis = this.uniforms) {
     const { gl } = this
-    if (!this.uniforms.has('uPrev') || !this.feedbackTex) return
+    if (!unis.has('uPrev') || !this.feedbackTex) return
     gl.activeTexture(gl.TEXTURE2)
     gl.bindTexture(gl.TEXTURE_2D, this.feedbackTex)
     gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, rw, rh)
@@ -1095,5 +1176,7 @@ export class Renderer {
     disposeFBO(gl, this.fboC)
     disposeFBO(gl, this.fboD)
     disposeFBO(gl, this.fboE)
+    this.endTransition()
+    if (this.fboHold) disposeFBO(gl, this.fboHold)
   }
 }

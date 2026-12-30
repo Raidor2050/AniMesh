@@ -121,7 +121,8 @@ const SHORTCUT_GROUPS: { group: string; items: { keys: string[]; label: string }
   {
     group: 'Navigation',
     items: [
-      { keys: ['Space'], label: 'Random visual' },
+      { keys: ['Space'], label: 'Blend into a random visual' },
+      { keys: [','], label: 'Settings' },
       { keys: ['[', ']'], label: 'Prev / Next shader' },
       { keys: ['←', '→'], label: 'Shuffle visuals (fullscreen)' },
     ],

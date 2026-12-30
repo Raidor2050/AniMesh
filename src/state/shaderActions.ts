@@ -1,6 +1,7 @@
 import { useShaderStore } from './stores'
 import { SHADER_LIBRARY } from '../shaders/library'
 import { VISUAL_LIBRARY } from '../shaders/visualLibrary'
+import type { Visual } from '../utils/types'
 
 /** Shader-only shuffle (global `r` key / random button). */
 export function randomShader() {
@@ -26,13 +27,21 @@ export function cycleShader(direction: 1 | -1) {
  * immersive Spacebar and the immersive RANDOM button (Phase-25).
  */
 export function randomVisual() {
-  const current = useShaderStore.getState().activeVisual
-  if (VISUAL_LIBRARY.length <= 1) return
-  let next = current
-  while (next?.id === current?.id && VISUAL_LIBRARY.length > 1) {
-    next = VISUAL_LIBRARY[Math.floor(Math.random() * VISUAL_LIBRARY.length)]
-  }
+  const next = peekRandomVisual()
+  queued = null
   if (next) useShaderStore.getState().setActiveVisual(next)
+}
+
+// The next shuffle is chosen ahead of time so its shader can be compiled early.
+let queued: Visual | null = null
+
+export function peekRandomVisual(): Visual | null {
+  const current = useShaderStore.getState().activeVisual
+  if (VISUAL_LIBRARY.length <= 1) return null
+  while (!queued || queued.id === current?.id) {
+    queued = VISUAL_LIBRARY[Math.floor(Math.random() * VISUAL_LIBRARY.length)]
+  }
+  return queued
 }
 
 /** Directional cycle across ALL visuals (immersive PREV / NEXT). */

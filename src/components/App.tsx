@@ -10,6 +10,8 @@ import { Inspector } from './Inspector'
 import { useIdleChrome } from '../hooks/useIdleChrome'
 import { useAutopilot } from '../hooks/useAutopilot'
 import { isDesktop } from '../desktop'
+import { useSettings } from '../state/settings'
+import '../state/updates'
 import { ImmersiveMode } from './ImmersiveMode'
 import { A11yAnnouncer } from './A11yAnnouncer'
 import { ErrorBoundary } from './ErrorBoundary'
@@ -23,6 +25,7 @@ import { randomShader, cycleShader, randomVisual, cycleVisual } from '../state/s
 const Library = lazy(() => import('./Library').then(m => ({ default: m.Library })))
 const ShaderCreator = lazy(() => import('./ShaderCreator').then(m => ({ default: m.ShaderCreator })))
 const CommandPalette = lazy(() => import('./CommandPalette').then(m => ({ default: m.CommandPalette })))
+const SettingsMenu = lazy(() => import('./SettingsMenu').then(m => ({ default: m.SettingsMenu })))
 const TutorialOverlay = lazy(() => import('./TutorialOverlay').then(m => ({ default: m.TutorialOverlay })))
 
 export function App() {
@@ -38,10 +41,13 @@ export function App() {
   const creatorOpen = useUIStore(s => s.creatorOpen)
   const commandPaletteOpen = useUIStore(s => s.commandPaletteOpen)
   const toggleTutorial = useUIStore(s => s.toggleTutorial)
+  const settingsOpen = useUIStore(s => s.settingsOpen)
 
   // Windows app: start listening to the PC without a click
   useEffect(() => {
     if (!bootComplete || !isDesktop) return
+    if (useSettings.getState().autoCheckUpdates) window.animeshDesktop?.checkForUpdates()
+    if (!useSettings.getState().autoListen) return
     const start = async () => {
       if (await connectAudio('system')) useAudioStore.getState().setSourceType('system')
     }
@@ -64,7 +70,8 @@ export function App() {
       const isInput = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA'
 
       if (e.key === 'Escape') {
-        if (store.commandPaletteOpen) store.toggleCommandPalette()
+        if (store.settingsOpen) store.toggleSettings()
+        else if (store.commandPaletteOpen) store.toggleCommandPalette()
         else if (store.creatorOpen) store.toggleCreator()
         else if (store.browserOpen) store.toggleBrowser()
         else if (store.immersive) store.toggleImmersive()
@@ -95,8 +102,10 @@ export function App() {
           return
         }
       }
-      // Global shortcuts (not in input fields)
-      if (!isInput && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      // Global shortcuts (not in input fields, and not over the settings menu,
+      // where Space has to press the focused button)
+      if (!isInput && !store.settingsOpen && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (e.key === ',') store.toggleSettings()
         // Space: shuffle across shaders AND SVG objects — works in normal and
         // immersive modes (crossfade handled by the renderer transition queue).
         if (e.code === 'Space') {
@@ -105,7 +114,7 @@ export function App() {
             return
           }
           e.preventDefault()
-          randomVisual()
+          if (!e.repeat) randomVisual()
           return
         }
         if (e.key === '?') store.toggleBrowser()
@@ -157,6 +166,7 @@ export function App() {
           {bootComplete && libraryUsed && !immersive && <Library />}
           {bootComplete && creatorOpen && !immersive && <ShaderCreator />}
           {commandPaletteOpen && <CommandPalette />}
+          {bootComplete && settingsOpen && <SettingsMenu />}
           {bootComplete && tutorialOpen && <TutorialOverlay />}
         </Suspense>
         <PerformanceOverlay />

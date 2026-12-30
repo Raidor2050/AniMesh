@@ -6,6 +6,8 @@ import { movePointer, pressPointer, releasePointer } from '../renderer/pointerFx
 import { SHADER_LIBRARY } from '../shaders/library'
 import { SVG_BACKDROP } from '../shaders/visualLibrary'
 import { getAudioEngine } from '../audio/audioSingleton'
+import { peekRandomVisual } from '../state/shaderActions'
+import { useSettings } from '../state/settings'
 
 let warmed: string | null = null
 
@@ -173,8 +175,19 @@ export function CanvasLayer() {
     if (activeShader && rendererRef.current && activeShader !== rendererRef.current.getCurrentShader()) {
       rendererRef.current.setShader(activeShader)
       warmed = activeShader.id
-      warmNeighbors(rendererRef.current, activeShader.id)
     }
+  }, [activeShader])
+
+  // Compiling stalls a frame, so it waits until the blend has finished.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const renderer = rendererRef.current
+      if (!renderer || !activeShader) return
+      const next = peekRandomVisual()
+      if (next && next.kind !== 'svg') renderer.warmShader(next)
+      warmNeighbors(renderer, activeShader.id)
+    }, useSettings.getState().transitionSeconds * 1000 + 400)
+    return () => window.clearTimeout(timer)
   }, [activeShader])
 
   if (error) {

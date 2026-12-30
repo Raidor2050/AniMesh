@@ -1,5 +1,6 @@
 // AniMesh for Windows: the web build in a window that can hear the PC.
 const { app, BrowserWindow, Menu, desktopCapturer, ipcMain, net, powerSaveBlocker, protocol, screen, session, shell } = require('electron')
+const { autoUpdater } = require('electron-updater')
 const path = require('path')
 const { pathToFileURL } = require('url')
 
@@ -16,6 +17,29 @@ function serve(request) {
   const file = path.join(webDir, relative)
   if (!file.startsWith(webDir + path.sep)) return new Response('Not found', { status: 404 })
   return net.fetch(pathToFileURL(file).toString())
+}
+
+/** Updates come from this project's GitHub releases; nothing installs unasked. */
+function setUpUpdates() {
+  autoUpdater.autoDownload = false
+  const send = status => BrowserWindow.getAllWindows()[0]?.webContents.send('animesh:update', status)
+  const failed = () => send({ state: 'error', message: 'Could not reach the update server. Check your connection and try again.' })
+  autoUpdater.on('checking-for-update', () => send({ state: 'checking' }))
+  autoUpdater.on('update-available', info => send({ state: 'available', version: info.version }))
+  autoUpdater.on('update-not-available', () => send({ state: 'latest' }))
+  autoUpdater.on('download-progress', p => send({ state: 'downloading', percent: Math.round(p.percent) }))
+  autoUpdater.on('update-downloaded', info => send({ state: 'ready', version: info.version }))
+  autoUpdater.on('error', failed)
+
+  ipcMain.on('animesh:update-check', () => {
+    if (!app.isPackaged) return send({ state: 'error', message: 'Updates work in the installed app only.' })
+    autoUpdater.checkForUpdates().catch(() => {}) // reported by the error event
+  })
+  ipcMain.on('animesh:update-download', () => {
+    send({ state: 'downloading', percent: 0 })
+    autoUpdater.downloadUpdate().catch(() => {})
+  })
+  ipcMain.on('animesh:update-install', () => autoUpdater.quitAndInstall(true, true))
 }
 
 function createWindow() {
@@ -85,6 +109,7 @@ else {
       event.sender.executeJavaScript('window.dispatchEvent(new Event("animesh:autostart"))', true)
     })
 
+    setUpUpdates()
     createWindow()
   })
 
