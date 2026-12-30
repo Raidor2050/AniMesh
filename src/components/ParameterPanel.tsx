@@ -2,7 +2,7 @@ import { useShaderStore } from '../state/stores'
 import { useState } from 'react'
 import { colors, typography, spacing, radii } from '../ui/tokens'
 import { ParameterSchema } from '../utils/types'
-import { getHeroPresets, ShaderPreset } from '../shaders/heroPresets'
+import { getPresets, ShaderPreset } from '../shaders/heroPresets'
 import { announce } from '../a11y/announcer'
 
 function randomizeParams(paramDefs: ParameterSchema[]): Record<string, number> {
@@ -16,6 +16,8 @@ function randomizeParams(paramDefs: ParameterSchema[]): Record<string, number> {
   return result
 }
 
+const MAIN_PARAMS = ['speed', 'intensity', 'hueShift', 'brightness']
+
 export function ParameterPanel() {
   const activeShader = useShaderStore(s => s.activeShader)
   const params = useShaderStore(s => s.params)
@@ -28,8 +30,11 @@ export function ParameterPanel() {
   const [savingChip, setSavingChip] = useState(false)
   const [chipName, setChipName] = useState('')
 
+  const [showAll, setShowAll] = useState(false)
+
+  const builtin = activeShader ? getPresets(activeShader.id, activeShader.params.map(p => p.id)) : []
   const chips: ShaderPreset[] = activeShader
-    ? [...getHeroPresets(activeShader.id), ...(savedChips[activeShader.id] ?? [])]
+    ? [...builtin, ...(savedChips[activeShader.id] ?? [])]
     : []
 
   const applyPreset = (preset: ShaderPreset) => {
@@ -51,13 +56,16 @@ export function ParameterPanel() {
   const paramDefs = activeShader.params
   if (paramDefs.length === 0) return <p className="section">This visual has no parameters.</p>
 
-  const audioParams = paramDefs.filter(p => p.group === 'audio')
-  const visualParams = paramDefs.filter(p => p.group !== 'audio')
+  // the few controls that change the look most; the rest sit behind "More"
+  const mainParams = MAIN_PARAMS.flatMap(id => paramDefs.filter(p => p.id === id))
+  const shown = showAll || mainParams.length === 0 ? paramDefs : mainParams
+  const audioParams = shown.filter(p => p.group === 'audio')
+  const visualParams = shown.filter(p => p.group !== 'audio')
 
   return (
     <div className="section">
       <div className="section-head">
-        <span>{paramDefs.length} parameters</span>
+        <span>Sound and look</span>
         <span style={{ display: 'flex', gap: 12 }}>
           <button onClick={() => setParams(randomizeParams(paramDefs))} aria-label="Randomize parameters">Randomize</button>
           <button onClick={() => setParams({ ...activeShader.defaults })} aria-label="Reset parameters">Reset</button>
@@ -133,7 +141,7 @@ export function ParameterPanel() {
                       >{preset.name}</button>
                       {preset.custom && (
                         <button
-                          onClick={() => { if (activeShader) removeChip(activeShader.id, i - getHeroPresets(activeShader.id).length) }}
+                          onClick={() => { if (activeShader) removeChip(activeShader.id, i - builtin.length) }}
                           aria-label={`Delete preset ${preset.name}`}
                           title="Delete preset"
                           style={{
@@ -193,6 +201,11 @@ export function ParameterPanel() {
                 ))}
               </div>
             )}
+      {mainParams.length > 0 && paramDefs.length > mainParams.length && (
+        <button className="param-more" onClick={() => setShowAll(v => !v)} aria-expanded={showAll}>
+          {showAll ? 'Fewer controls' : `More controls (${paramDefs.length - mainParams.length})`}
+        </button>
+      )}
     </div>
   )
 }

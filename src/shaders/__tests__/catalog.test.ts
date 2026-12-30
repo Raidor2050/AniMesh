@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { SHADER_LIBRARY } from '../library'
+import { SHADER_LIBRARY, ALL_SHADERS } from '../library'
+import { CURATED_IDS } from '../curated'
 import { catalogStats, CATEGORIES, TIERS, getShadersByCategory } from '../catalog'
 
 describe('shader catalog integrity (tier audit, D21)', () => {
@@ -32,7 +33,7 @@ describe('shader catalog integrity (tier audit, D21)', () => {
     expect(sum).toBe(stats.total)
     expect(stats.total).toBe(SHADER_LIBRARY.length)
     expect(stats.heroes).toHaveLength(10)
-    expect(stats.milkdropCount).toBeGreaterThan(120)
+    expect(stats.milkdropCount).toBeGreaterThan(0)
   })
 
   it('catalog category getters return the right slices', () => {
@@ -61,7 +62,7 @@ describe('shader catalog integrity (tier audit, D21)', () => {
 
   it('each milkdrop preset gets its own unique variant fragment', () => {
     const md = SHADER_LIBRARY.filter(s => s.id.startsWith('md-'))
-    expect(md.length).toBeGreaterThan(100)
+    expect(md.length).toBeGreaterThan(0)
     const keys = md.map(s => s.fragment.replace(/\s+/g, ' ').trim())
     expect(new Set(keys).size).toBe(keys.length)
   })
@@ -76,10 +77,14 @@ describe('shader catalog integrity (tier audit, D21)', () => {
     }
   })
 
-  it('psychedelic collection delivers the +299 net expansion (1004 total)', () => {
+  it('every curated id resolves to an authored shader', () => {
+    const known = new Set(ALL_SHADERS.map(s => s.id))
+    expect([...CURATED_IDS].filter(id => !known.has(id))).toEqual([])
+    expect(SHADER_LIBRARY.length).toBe(CURATED_IDS.size)
+  })
+
+  it('psychedelic shaders stay audio-reactive', () => {
     const psy = SHADER_LIBRARY.filter(s => s.category === 'psychedelic')
-    expect(psy.length).toBe(613)
-    expect(SHADER_LIBRARY.length).toBe(705 + 299)
     // Every psychedelic shader is audio-reactive in a meaningful way: time +
     // at least two band/local signals + beat energy in the fragment body.
     for (const s of psy) {
@@ -104,7 +109,7 @@ describe('shader catalog integrity (tier audit, D21)', () => {
 
   it('every MilkDrop preset exposes its adapter sliders for the Param + EQ panels', () => {
     const md = SHADER_LIBRARY.filter(s => s.id.startsWith('md-'))
-    expect(md.length).toBeGreaterThan(100)
+    expect(md.length).toBeGreaterThan(0)
     for (const s of md) {
       const ids = new Set(s.params.map(p => p.id))
       expect(s.params.some(p => p.id === 'speed'), `${s.id} has speed`).toBe(true)

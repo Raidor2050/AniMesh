@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect } from 'react'
 import type { CSSProperties } from 'react'
 import { motion, AnimatePresence } from 'motion/react'
 import { connectAudio } from '../audio/audioSingleton'
+import { isDesktop } from '../desktop'
 import { listAudioInputs, preferredInput, rememberInput, AudioInput } from '../audio/devices'
 import type { AudioSourceType } from '../audio/AudioEngine'
 import { useAudioStore } from '../state/stores'
@@ -82,7 +83,7 @@ export function AudioInitBar({ docked = false }: { docked?: boolean }) {
           const labels: Record<string, string> = {
             demo: 'Demo mode active — synthetic audio running',
             mic: 'Microphone connected — speak or play audio nearby',
-            system: 'Listening to system audio — your PC sound plays normally',
+            system: isDesktop ? 'Listening to your PC sound' : 'Listening to system audio — your PC sound plays normally',
           }
           setStatus({ type: 'success', msg: labels[type] || 'Connected' })
           setTimeout(() => setShow(false), 1200)
@@ -163,7 +164,7 @@ export function AudioInitBar({ docked = false }: { docked?: boolean }) {
           {sourceType === 'demo' && '♪ Demo'}
           {sourceType === 'mic' && '🎤 Mic'}
           {sourceType === 'device' && '🔊 PC sound'}
-          {sourceType === 'system' && '🖥 Shared'}
+          {sourceType === 'system' && (isDesktop ? '🔊 PC sound' : '🖥 Shared')}
           {sourceType === 'file' && '📄 File'}
           <span style={{ opacity: 0.5, fontSize: 8 }}>click to change</span>
         </motion.button>
@@ -220,13 +221,21 @@ export function AudioInitBar({ docked = false }: { docked?: boolean }) {
   }
 
   // Expanded: show all source options
-  const sources: { type: AudioSourceType; label: string; icon: string; hint: string }[] = [
+  const sources: { type: AudioSourceType; label: string; icon: string; hint: string }[] = (isDesktop
+    // the app captures the PC's sound itself: no device setup or sharing
+    ? [
+      { type: 'system', label: 'PC sound', icon: '🔊', hint: 'Whatever your computer is playing' },
+      { type: 'mic', label: 'Mic', icon: '🎤', hint: 'Listen through the microphone' },
+      { type: 'file', label: 'File', icon: '📄', hint: 'Load an audio file' },
+      { type: 'demo', label: 'Demo', icon: '♪', hint: 'Synthetic audio — no input needed' },
+    ]
+    : [
     { type: 'device', label: 'PC sound', icon: '🔊', hint: 'No screen sharing needed' },
     { type: 'mic', label: 'Mic', icon: '🎤', hint: 'Use your microphone' },
     { type: 'system', label: 'Share', icon: '🖥', hint: 'Share a tab or screen with audio' },
     { type: 'file', label: 'File', icon: '📄', hint: 'Load an audio file' },
     { type: 'demo', label: 'Demo', icon: '♪', hint: 'Synthetic audio — no input needed' },
-  ]
+  ])
 
   return (
     <div style={docked

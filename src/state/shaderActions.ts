@@ -48,3 +48,12 @@ export function isActiveSvg(): boolean {
   const v = useShaderStore.getState().activeVisual
   return !!v && v.kind === 'svg'
 }
+
+/** Auto mode: favourites act as the playlist once there are at least two. */
+export function autopilotNext() {
+  const { favorites, activeVisual, setActiveVisual } = useShaderStore.getState()
+  const starred = VISUAL_LIBRARY.filter(v => favorites.includes(v.id))
+  if (starred.length < 2) return randomVisual()
+  const others = starred.filter(v => v.id !== activeVisual?.id)
+  setActiveVisual(others[Math.floor(Math.random() * others.length)])
+}

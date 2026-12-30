@@ -6,6 +6,19 @@ A browser-based instrument for electronic music visualization. AniMesh captures 
 
 **Live:** https://raidor2050.github.io/AniMesh/
 
+[![Download for Windows](https://img.shields.io/badge/Download-AniMesh%20for%20Windows-6366F1?style=for-the-badge&logo=windows)](https://github.com/Raidor2050/AniMesh/releases/latest/download/AniMesh-Setup.exe)
+
+### Windows app
+
+Hears your PC sound as soon as it opens: no Stereo Mix, cables or screen sharing.
+
+- **F11** full screen, **Ctrl+Shift+M** move to the next display (projector, TV)
+- **AUTO** changes visuals on the beat; starred visuals play as your playlist
+- Keeps the screen awake and keeps animating while you work in other windows
+
+The installer is not code-signed, so Windows SmartScreen may warn: choose **More info → Run anyway**.
+Build it yourself: `npm ci && npm run build`, then `cd desktop && npm ci && npm run dist`.
+
 ---
 
 ## Connect your PC audio

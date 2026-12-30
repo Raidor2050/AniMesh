@@ -29,3 +29,4 @@ NestDropResources/
 
 # Build cache
 tsconfig.tsbuildinfo
+desktop/out/

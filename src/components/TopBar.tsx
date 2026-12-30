@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { useUIStore, audioDataBridge } from '../state/stores'
 import { colors, typography, spacing, radii } from '../ui/tokens'
 import { BPMControl } from './BPMControl'
+import { isDesktop, DOWNLOAD_URL } from '../desktop'
 
 export function TopBar() {
   const toggleBrowser = useUIStore(s => s.toggleBrowser)
@@ -57,6 +58,7 @@ export function TopBar() {
 
       {/* Right: tempo, frame rate, help */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, pointerEvents: 'auto' }}>
+        {!isDesktop && <a className="download-btn" href={DOWNLOAD_URL} title="Download the Windows app">⬇ Windows app</a>}
         <BPMControl />
         <span ref={fpsRef} style={{ fontFamily: typography.families.mono, fontSize: 10, color: colors.text.tertiary, minWidth: 40, textAlign: 'right' }} />
         <button className="dock-btn" onClick={toggleTutorial} title="Controls guide (H)" aria-label="Controls guide">?</button>

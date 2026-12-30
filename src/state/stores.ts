@@ -41,6 +41,9 @@ interface UIStore {
   tutorialOpen: boolean
   /** auto-transition interval in beats for immersive mode: 0 = off */
   autoCycleBeats: 0 | 4 | 8 | 16 | 32
+  /** change visuals on the beat outside full screen too */
+  autopilot: boolean
+  toggleAutopilot: () => void
   setBootComplete: (v: boolean) => void
   setAutoCycleBeats: (beats: 0 | 4 | 8 | 16 | 32) => void
   toggleTutorial: () => void
@@ -74,6 +77,8 @@ export const useUIStore = create<UIStore>((set) => ({
   perfVisible: false,
   tutorialOpen: false,
   autoCycleBeats: 16,
+  autopilot: false,
+  toggleAutopilot: () => set((s) => ({ autopilot: !s.autopilot, autoCycleBeats: s.autoCycleBeats || 16 })),
   setBootComplete: (v) => set({ bootComplete: v }),
   setAutoCycleBeats: (autoCycleBeats) => set({ autoCycleBeats }),
   toggleTutorial: () => set((s) => ({ tutorialOpen: !s.tutorialOpen })),

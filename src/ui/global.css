@@ -265,3 +265,16 @@ html[data-idle] body { cursor: none; }
 .pc-sound a { color: var(--accent-hover); }
 .pc-sound button { display: block; width: 100%; margin-top: 4px; padding: 6px 10px; border-radius: 8px; background: var(--surface-1); text-align: left; }
 .pc-sound button:hover { background: var(--surface-3); }
+
+.param-more { width: 100%; margin-top: 8px; padding: 7px 10px; border-radius: 8px; background: var(--surface-1); font-size: 11px; color: var(--text-2); }
+.param-more:hover { background: var(--surface-3); }
+
+.auto-label { font-size: 10px; font-weight: 700; letter-spacing: 0.06em; }
+.download-btn { padding: 6px 10px; border-radius: 8px; background: var(--surface-1); color: var(--text-2); font-size: 11px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.download-btn:hover { background: var(--surface-3); }
+@media (max-width: 720px) { .download-btn { display: none; } }
+
+@media (max-width: 1100px) {
+  .dock-btn.labelled span { display: none; }
+  .dock-title { width: 150px; }
+}

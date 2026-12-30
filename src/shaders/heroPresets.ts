@@ -67,6 +67,25 @@ export function getHeroPresets(id: string): ShaderPreset[] {
   return HERO_PRESETS[id] ?? []
 }
 
+/** Moods that work on any shader, built from the shared parameters. */
+export const MOOD_PRESETS: ShaderPreset[] = [
+  { name: 'Calm', params: { speed: 0.5, intensity: 0.85, saturation: 0.9, brightness: 0.9 } },
+  { name: 'Club', params: { speed: 1.3, intensity: 1.4, saturation: 1.35, distortion: 0.4 } },
+  { name: 'Neon', params: { intensity: 1.15, saturation: 1.7, brightness: 1.15 } },
+  { name: 'Deep', params: { speed: 0.8, hueShift: 3.6, saturation: 1.25, brightness: 0.85 } },
+  { name: 'Sunset', params: { hueShift: 5.4, saturation: 1.3, brightness: 1.05 } },
+]
+
+/** A shader's own presets, else the moods limited to parameters it has. */
+export function getPresets(id: string, paramIds: string[]): ShaderPreset[] {
+  const own = HERO_PRESETS[id]
+  if (own) return own
+  return MOOD_PRESETS.map(m => ({
+    name: m.name,
+    params: Object.fromEntries(Object.entries(m.params).filter(([k]) => paramIds.includes(k))),
+  })).filter(m => Object.keys(m.params).length > 0)
+}
+
 export function mergePresets(builtin: ShaderPreset[], custom: ShaderPreset[]): ShaderPreset[] {
   return [...builtin, ...custom]
 }

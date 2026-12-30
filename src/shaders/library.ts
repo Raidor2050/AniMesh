@@ -7,8 +7,10 @@ import { COMPLEX_SHADERS } from './complex'
 import { GENERATED_PSYCHEDELIC } from './psychedelic'
 import { createShader } from './factory'
 import { HERO_SHADERS } from './heroes'
+import { CURATED_IDS } from './curated'
 
-export const SHADER_LIBRARY: ShaderDefinition[] = [
+/** Every authored shader; only the curated ones ship in the library. */
+export const ALL_SHADERS: ShaderDefinition[] = [
   ...HERO_SHADERS,
   // Phase-25 extreme collection: complex hand-authored heroes + GL objects
   // + deep generative families (all strict-GLSL-audited, compile-swept).
@@ -3607,6 +3609,8 @@ void main() {
     }
   }),
 ]
+
+export const SHADER_LIBRARY: ShaderDefinition[] = ALL_SHADERS.filter(s => CURATED_IDS.has(s.id))
 
 export function searchShaders(query: string): ShaderDefinition[] {
   const q = query.toLowerCase()

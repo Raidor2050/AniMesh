@@ -7,7 +7,7 @@ import globals from 'globals'
 const noUnused = ['warn', { argsIgnorePattern: '^_', varsIgnorePattern: '^_', ignoreRestSiblings: true }]
 
 export default tseslint.config(
-  { ignores: ['dist', 'coverage', 'scripts/*.mjs', 'src/shaders/milkdrop-generated.ts'] },
+  { ignores: ['dist', 'desktop', 'coverage', 'scripts/*.mjs', 'src/shaders/milkdrop-generated.ts'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

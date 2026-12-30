@@ -44,6 +44,8 @@ export function Dock() {
   const toggleBrowser = useUIStore(s => s.toggleBrowser)
   const toggleInspectorTab = useUIStore(s => s.toggleInspectorTab)
   const toggleImmersive = useUIStore(s => s.toggleImmersive)
+  const autopilot = useUIStore(s => s.autopilot)
+  const toggleAutopilot = useUIStore(s => s.toggleAutopilot)
 
   return (
     <div className="dock-wrap chrome">
@@ -61,6 +63,9 @@ export function Dock() {
           </button>
           <button className="dock-btn" onClick={randomVisual} aria-label="Random visual" title="Random (Space)">
             <Icon name="shuffle" />
+          </button>
+          <button className="dock-btn" aria-pressed={autopilot} onClick={toggleAutopilot} aria-label="Auto change on the beat" title="Auto: change on the beat (favourites play as a playlist)">
+            <span className="auto-label">AUTO</span>
           </button>
         </div>
 

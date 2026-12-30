@@ -93,29 +93,13 @@ export function ImmersiveMode() {
     }
   }, [immersive])
 
-  // Auto-transition (D07): cycle randomVisual on every Nth beat while in
-  // immersive mode. Watches audioDataBridge.snapshot.beatCount (monotonic in
-  // both free and locked engine modes) via rAF — ref-driven, never React state.
-  const autoBeatRef = useRef<number | null>(null)
+  // countdown for the HUD; the switching itself lives in useAutopilot
   useEffect(() => {
-    if (!immersive || autoCycleBeats === 0) {
-      setBeatCountdown(null)
-      autoBeatRef.current = null
-      return
-    }
-    if (autoBeatRef.current === null) autoBeatRef.current = audioDataBridge.snapshot.beatCount
-    let raf = 0
-    const loop = () => {
-      const b = audioDataBridge.snapshot.beatCount
-      if (b !== autoBeatRef.current) {
-        autoBeatRef.current = b
-        setBeatCountdown(autoCycleBeats - (b % autoCycleBeats))
-        if (b > 0 && b % autoCycleBeats === 0) randomVisual()
-      }
-      raf = requestAnimationFrame(loop)
-    }
-    raf = requestAnimationFrame(loop)
-    return () => { cancelAnimationFrame(raf); autoBeatRef.current = null }
+    if (!immersive || autoCycleBeats === 0) { setBeatCountdown(null); return }
+    const id = setInterval(() => {
+      setBeatCountdown(autoCycleBeats - (audioDataBridge.snapshot.beatCount % autoCycleBeats))
+    }, 200)
+    return () => clearInterval(id)
   }, [immersive, autoCycleBeats])
 
   if (!immersive) return null

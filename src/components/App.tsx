@@ -8,12 +8,14 @@ import { AudioInitBar } from './AudioInitPanel'
 import { Dock } from './Dock'
 import { Inspector } from './Inspector'
 import { useIdleChrome } from '../hooks/useIdleChrome'
+import { useAutopilot } from '../hooks/useAutopilot'
+import { isDesktop } from '../desktop'
 import { ImmersiveMode } from './ImmersiveMode'
 import { A11yAnnouncer } from './A11yAnnouncer'
 import { ErrorBoundary } from './ErrorBoundary'
 import { PerformanceOverlay } from './PerformanceOverlay'
 import { tutorialSeen } from '../state/tutorial'
-import { getAudioEngine } from '../audio/audioSingleton'
+import { getAudioEngine, connectAudio } from '../audio/audioSingleton'
 import { announce } from '../a11y/announcer'
 import { randomShader, cycleShader, randomVisual, cycleVisual } from '../state/shaderActions'
 
@@ -30,11 +32,23 @@ export function App() {
   const [libraryUsed, setLibraryUsed] = useState(false)
   if (browserOpen && !libraryUsed) setLibraryUsed(true)
   useIdleChrome()
+  useAutopilot()
   const bootComplete = useUIStore(s => s.bootComplete)
   const immersive = useUIStore(s => s.immersive)
   const creatorOpen = useUIStore(s => s.creatorOpen)
   const commandPaletteOpen = useUIStore(s => s.commandPaletteOpen)
   const toggleTutorial = useUIStore(s => s.toggleTutorial)
+
+  // Windows app: start listening to the PC without a click
+  useEffect(() => {
+    if (!bootComplete || !isDesktop) return
+    const start = async () => {
+      if (await connectAudio('system')) useAudioStore.getState().setSourceType('system')
+    }
+    window.addEventListener('animesh:autostart', start, { once: true })
+    window.animeshDesktop?.ready()
+    return () => window.removeEventListener('animesh:autostart', start)
+  }, [bootComplete])
 
   // First-run: show the controls tour once boot sequence completes.
   useEffect(() => {

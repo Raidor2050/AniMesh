@@ -140,7 +140,9 @@ function name(layout: string): string {
   return layout === 'polarSpectrum' ? 'Spectrum' : layout.charAt(0).toUpperCase() + layout.slice(1)
 }
 
+// one object per layout: the other variants differed only in detail count
 export const SVG_OBJECTS: SvgObjectDefinition[] = genSvgs()
+  .filter((o, i, all) => all.findIndex(x => x.layout === o.layout) === i)
 
 export function getSvgCount(): number {
   return SVG_OBJECTS.length

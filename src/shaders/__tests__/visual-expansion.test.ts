@@ -24,11 +24,11 @@ describe('Phase-25 visual expansion', () => {
     for (const id of svgIds) expect(shaderIds.has(id)).toBe(false)
   })
 
-  it('every layout is covered by multiple variants (60 SVG objects)', () => {
-    expect(getSvgCount()).toBe(60)
+  it('keeps one SVG object per layout', () => {
+    expect(getSvgCount()).toBe(12)
     for (const layout of LAYOUT_KEYS) {
       const ofLayout = SVG_OBJECTS.filter(o => o.layout === layout)
-      expect(ofLayout.length, layout).toBeGreaterThanOrEqual(5)
+      expect(ofLayout.length, layout).toBe(1)
     }
   })
 
