@@ -4,6 +4,8 @@ import { create } from 'zustand'
 export interface Settings {
   transitionStyle: 'melt' | 'fade' | 'cut'
   transitionSeconds: number
+  /** the mouse and touch bend the picture */
+  mouseInteraction: boolean
   /** Windows app: start listening to the PC as soon as it opens */
   autoListen: boolean
   /** Windows app: look for a new version on launch */
@@ -13,6 +15,7 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   transitionStyle: 'melt',
   transitionSeconds: 2,
+  mouseInteraction: true,
   autoListen: true,
   autoCheckUpdates: true,
 }

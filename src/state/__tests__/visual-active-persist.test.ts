@@ -1,11 +1,11 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { useShaderStore } from '../stores'
 import { SHADER_LIBRARY } from '../../shaders/library'
-import { VISUAL_LIBRARY } from '../../shaders/visualLibrary'
+import { SVG_OBJECTS } from '../../objects/svgObjects'
 
 const shader = SHADER_LIBRARY[0]
 const otherShader = SHADER_LIBRARY.find(s => s.id !== shader.id)!
-const svgVisual = VISUAL_LIBRARY.find(v => v.kind === 'svg')!
+const svgVisual = SVG_OBJECTS[0]
 
 describe('activeShader survives SVG object selection (Param/EQ stay visible)', () => {
   beforeEach(() => {

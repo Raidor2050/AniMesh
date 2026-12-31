@@ -96,7 +96,9 @@ else {
     powerSaveBlocker.start('prevent-display-sleep')
 
     session.defaultSession.setPermissionRequestHandler((_wc, permission, callback, details) => {
-      callback(['media', 'fullscreen', 'display-capture'].includes(permission) && (details.requestingUrl || '').startsWith(ORIGIN))
+      // the app hears the PC through loopback only, so a microphone is refused
+      const microphone = permission === 'media' && details.mediaTypes?.includes('audio')
+      callback(!microphone && ['media', 'fullscreen', 'display-capture'].includes(permission) && (details.requestingUrl || '').startsWith(ORIGIN))
     })
     // getDisplayMedia gets the PC's own audio straight away, with no picker
     session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {

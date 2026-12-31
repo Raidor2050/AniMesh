@@ -9,7 +9,7 @@ import { useShaderPreview, requestPreviews } from '../hooks/useShaderPreview'
 import { Icon } from './Icon'
 
 const CATEGORIES: (ShaderCategory | 'favorites' | 'recent' | 'objects')[] = [
-  'favorites', 'recent', 'objects', 'fractals', 'vj', 'geometric', 'liquid',
+  'favorites', 'recent', 'fractals', 'vj', 'geometric', 'liquid',
   'cosmic', 'synthwave', 'abstract', 'minimal', 'particle', 'milkdrop', 'psychedelic',
 ]
 

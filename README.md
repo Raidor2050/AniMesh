@@ -31,8 +31,7 @@ Open the live link, press **Connect Audio Source**, then pick one:
 | Option | Setup | Works in |
 |--------|-------|----------|
 | **PC sound** | Once per computer (below) | Desktop browsers |
-| **Share** | None: pick a playing tab and switch on tab audio | Chrome, Edge |
-| **Mic** | None: hears your speakers in the room | All, phones too |
+| **Share** | None: a tab with tab audio on, or on Windows the entire screen with system audio on | Chrome, Edge |
 | **File** | None | All |
 
 One-time setup for **PC sound**, needed because a website cannot read speaker output on its own:
@@ -41,7 +40,7 @@ One-time setup for **PC sound**, needed because a website cannot read speaker ou
 - **Mac:** install [BlackHole](https://existential.audio/blackhole/) and play through a Multi-Output Device that includes it
 - **Linux:** use Firefox and pick the "Monitor of" input
 
-Allow microphone access when asked: browsers treat every audio input that way. Audio is analysed on your device and never uploaded.
+AniMesh does not use your microphone. The browser may still ask for "microphone access", because it treats every audio input that way, including Stereo Mix. Audio is analysed on your device and never uploaded.
 
 ---
 
@@ -52,7 +51,6 @@ A fullscreen WebGL2 shader canvas that responds to music in real time. Every sha
 
 ### Audio Engine
 - **PC sound** — react to whatever your computer plays, without screen sharing (see below)
-- **Microphone input** — analyze live audio from any mic
 - **Share** — capture a browser tab, or the screen's audio where the browser offers it
 - **Audio file** — upload any music file
 - **Demo mode** — procedural audio for testing

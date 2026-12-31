@@ -38,7 +38,7 @@ export function AudioInitBar({ docked = false }: { docked?: boolean }) {
       if (best) await connectInput(best)
       else setInputs(found)
     } catch {
-      setStatus({ type: 'error', msg: 'Allow microphone access so the browser can list your audio inputs' })
+      setStatus({ type: 'error', msg: 'Allow audio input so the browser can show your PC-sound devices (it calls this microphone access)' })
     }
   }, [connectInput])
 
@@ -83,7 +83,6 @@ export function AudioInitBar({ docked = false }: { docked?: boolean }) {
           setSourceType(type)
           const labels: Record<string, string> = {
             demo: 'Demo mode active — synthetic audio running',
-            mic: 'Microphone connected — speak or play audio nearby',
             system: isDesktop ? 'Listening to your PC sound' : 'Listening to system audio — your PC sound plays normally',
           }
           setStatus({ type: 'success', msg: labels[type] || 'Connected' })
@@ -92,8 +91,6 @@ export function AudioInitBar({ docked = false }: { docked?: boolean }) {
           let errorMsg = 'Connection failed'
           if (type === 'system') {
             errorMsg = 'No audio captured. Pick a tab or Entire Screen (not a window) and switch on audio sharing, or use PC sound instead'
-          } else if (type === 'mic') {
-            errorMsg = 'Microphone access denied or unavailable'
           } else if (type === 'demo') {
             errorMsg = 'Failed to start demo audio'
           }
@@ -172,7 +169,6 @@ export function AudioInitBar({ docked = false }: { docked?: boolean }) {
             boxShadow: '0 0 6px rgba(34,197,94,0.5)',
           }} />
           {sourceType === 'demo' && '♪ Demo'}
-          {sourceType === 'mic' && '🎤 Mic'}
           {sourceType === 'device' && '🔊 PC sound'}
           {sourceType === 'system' && (isDesktop ? '🔊 PC sound' : '🖥 Shared')}
           {sourceType === 'file' && '📄 File'}
@@ -235,13 +231,11 @@ export function AudioInitBar({ docked = false }: { docked?: boolean }) {
     // the app captures the PC's sound itself: no device setup or sharing
     ? [
       { type: 'system', label: 'PC sound', icon: '🔊', hint: 'Whatever your computer is playing' },
-      { type: 'mic', label: 'Mic', icon: '🎤', hint: 'Listen through the microphone' },
       { type: 'file', label: 'File', icon: '📄', hint: 'Load an audio file' },
       { type: 'demo', label: 'Demo', icon: '♪', hint: 'Synthetic audio — no input needed' },
     ]
     : [
     { type: 'device', label: 'PC sound', icon: '🔊', hint: 'No screen sharing needed' },
-    { type: 'mic', label: 'Mic', icon: '🎤', hint: 'Use your microphone' },
     { type: 'system', label: 'Share', icon: '🖥', hint: 'Share a tab or screen with audio' },
     { type: 'file', label: 'File', icon: '📄', hint: 'Load an audio file' },
     { type: 'demo', label: 'Demo', icon: '♪', hint: 'Synthetic audio — no input needed' },
@@ -342,7 +336,7 @@ export function AudioInitBar({ docked = false }: { docked?: boolean }) {
             <li><b>Mac:</b> install <a href="https://existential.audio/blackhole/" target="_blank" rel="noreferrer">BlackHole</a> and play through a Multi-Output Device that includes it.</li>
             <li><b>Linux:</b> in Firefox, pick the &ldquo;Monitor of&rdquo; input.</li>
           </ol>
-          <p>Nothing to install: <b>Share</b> a tab that is playing, with tab audio switched on (Chrome or Edge).</p>
+          <p>Nothing to install: <b>Share</b> a tab with tab audio on, or on Windows your entire screen with system audio on (Chrome or Edge).</p>
           {inputs.length > 0 && <p>Or pick an input yourself:</p>}
           {inputs.map(i => (
             <button key={i.id} onClick={() => connectInput(i)} disabled={connecting}>{i.label}</button>

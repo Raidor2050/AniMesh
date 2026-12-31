@@ -71,7 +71,7 @@ export function SettingsMenu() {
   const setBorderless = useUIStore(s => s.setBorderless)
   const perf = useUIStore(s => s.perfVisible)
   const togglePerf = useUIStore(s => s.togglePerf)
-  const { transitionStyle, transitionSeconds, autoListen, set } = useSettings()
+  const { transitionStyle, transitionSeconds, autoListen, mouseInteraction, set } = useSettings()
 
   return (
     <motion.div
@@ -122,6 +122,7 @@ export function SettingsMenu() {
           </label>
 
           <h3>General</h3>
+          <Toggle label="Mouse and touch interaction" checked={mouseInteraction} onChange={v => set({ mouseInteraction: v })} />
           {isDesktop && <Toggle label="Listen to PC sound on launch" checked={autoListen} onChange={v => set({ autoListen: v })} />}
           <Toggle label="Show performance meter" checked={perf} onChange={togglePerf} />
 

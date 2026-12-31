@@ -51,7 +51,7 @@ const STEPS: TutorialStep[] = [
     title: 'Connect Audio',
     kicker: 'The visual engine needs a signal',
     blurb:
-      'Tap “Connect Audio Source” in the bottom bar to feed the visuals. Pick PC sound (no screen sharing), Mic, a shared tab or screen, a File, or the Demo. Nothing plays until a source is connected.',
+      'Tap “Connect Audio Source” in the bottom bar to feed the visuals. Pick PC sound (no screen sharing), a shared tab or screen, a File, or the Demo. Nothing plays until a source is connected.',
     keys: ['D'],
     accent: '#22C55E',
     target: 'audio',
@@ -71,7 +71,7 @@ const STEPS: TutorialStep[] = [
     title: 'The Library',
     kicker: 'Browse 1000+ visuals',
     blurb:
-      'The Library button opens a searchable Library of shaders and pattern objects. Keyboard shortcuts work from anywhere.',
+      'The Library button opens a searchable library of shaders. Keyboard shortcuts work from anywhere.',
     keys: ['?', '[' , ']'],
     accent: '#A855F7',
     target: 'library',

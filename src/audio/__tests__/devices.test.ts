@@ -13,7 +13,17 @@ describe('audio input devices', () => {
   ])
 
   it('lists real inputs only, PC-sound devices first', () => {
-    expect(inputs.map(i => i.id)).toEqual(['mix', 'vb', 'mic'])
+    expect(inputs.map(i => i.id)).toEqual(['mix', 'vb'])
+  })
+
+  it('never offers a microphone, but keeps other inputs', () => {
+    const found = toInputs([
+      dev('a', 'Mikrofon (USB Audio)'),
+      dev('b', 'Headset (Bluetooth)'),
+      dev('c', 'HD Webcam C920'),
+      dev('d', 'Line In (Microsoft Sound Device)'),
+    ])
+    expect(found.map(i => i.id)).toEqual(['d'])
   })
 
   it('picks a loopback device and never falls back to a microphone', () => {

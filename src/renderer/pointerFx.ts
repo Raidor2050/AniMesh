@@ -67,6 +67,14 @@ export function releasePointer(p: PointerState, stillHovering: boolean) {
   p.inside = stillHovering
 }
 
+/** Mouse interaction switched off: nothing left on screen. */
+export function resetPointer(p: PointerState) {
+  p.down = false
+  p.inside = false
+  p.presence = p.hold = p.punch = p.impulse = 0
+  for (let i = 2; i < p.ripples.length; i += 3) p.ripples[i] = RIPPLE_SECONDS
+}
+
 export function stepPointer(p: PointerState, dt: number) {
   p.still += dt
   const target = p.down ? 1 : p.inside && p.still < IDLE_SECONDS ? 0.6 : 0

@@ -2,7 +2,6 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import { useUIStore, useShaderStore, useAudioStore } from '../state/stores'
 import { BootSequence } from './BootSequence'
 import { CanvasLayer } from './CanvasLayer'
-import { SvgObjectLayer } from './SvgObjectLayer'
 import { TopBar } from './TopBar'
 import { AudioInitBar } from './AudioInitPanel'
 import { Dock } from './Dock'
@@ -161,7 +160,6 @@ export function App() {
         {!bootComplete && <BootSequence />}
         <ErrorBoundary panel="canvas" variant="panel">
           <CanvasLayer />
-          <SvgObjectLayer />
         </ErrorBoundary>
         {borderless ? <Borderless /> : <ImmersiveMode />}
         {bootComplete && !immersive && <TopBar />}
