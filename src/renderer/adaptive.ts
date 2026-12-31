@@ -15,6 +15,8 @@ export const SCALE_STEP_UP = 1.05
 export const FRAME_BUDGET_MS = 14
 const EMA_ALPHA = 0.15
 const COOLDOWN_MS = 1000
+/** Climbing back is slower, so the resolution does not hunt around the budget. */
+const UP_COOLDOWN_MS = 2000
 
 /** Exponential moving average (shared by frame + GPU timings). */
 export function ema(prev: number, sample: number, alpha = EMA_ALPHA): number {
@@ -50,7 +52,7 @@ export function stepAdaptive(state: AdaptiveState, wallMs: number, gpuMs: number
   if (effective > FRAME_BUDGET_MS && state.scale > MIN_SCALE) {
     next.scale = Math.max(MIN_SCALE, state.scale * SCALE_STEP_DOWN)
     next.lastAdjust = now
-  } else if (effective < FRAME_BUDGET_MS * 0.7 && state.scale < MAX_SCALE) {
+  } else if (effective < FRAME_BUDGET_MS * 0.7 && state.scale < MAX_SCALE && now - state.lastAdjust >= UP_COOLDOWN_MS) {
     next.scale = Math.min(MAX_SCALE, state.scale * SCALE_STEP_UP)
     next.lastAdjust = now
   }

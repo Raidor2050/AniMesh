@@ -126,7 +126,8 @@ void main() {
     vec2 rd = sq - (uRipples[i].xy - 0.5) * asp;
     float len = length(rd);
     float rb = (len - uRipples[i].z * 0.9) * 14.0;
-    float rw = exp(-rb * rb) * exp(-uRipples[i].z * 2.2) * step(uRipples[i].z, 1.75);
+    // eases in on the click and fades to nothing, so it never pops
+    float rw = exp(-rb * rb) * exp(-uRipples[i].z * 2.2) * smoothstep(0.0, 0.09, uRipples[i].z) * (1.0 - smoothstep(1.4, 1.75, uRipples[i].z));
     sq -= rd / max(len, 1e-4) * rw * 0.05 * uReact;
     ripple += rw;
   }
@@ -353,6 +354,8 @@ export class Renderer {
   private lastH = 0
   private fps = 0
   private frameCount = 0
+  private totalFrames = 0
+  private rescale = false
   private lastFpsTime = 0
   private lastFrameTime = 0
   private hasPostFx = false
@@ -613,16 +616,23 @@ export class Renderer {
     return this.cache.has(def.vertex ?? VERT_SRC, def.fragment)
   }
 
-  render(audio: AudioSnapshot, time: number, mouse: [number, number], customMappings?: AudioMapping[], userParams?: Record<string, number>, disabledMappings?: string[]) {
+  render(audio: AudioSnapshot, time: number, mouse: [number, number], customMappings?: AudioMapping[], userParams?: Record<string, number>, disabledMappings?: string[], frameTime?: number) {
+    // Resizing clears the canvas, so it happens before drawing, never after.
+    if (this.rescale && !this.transition) {
+      this.rescale = false
+      this.resize(this.lastW, this.lastH, this.lastDpr)
+    }
     const { gl, width, height } = this
     if (!this.program || width === 0 || height === 0 || !this.vao) return
 
     const now = performance.now()
     this.frameStartMs = now
     this.gpuBegin()
-    // Clamp dt so decays/animations don't snap after a hidden tab or long stall.
-    const dt = this.lastFrameTime > 0 ? Math.min((now - this.lastFrameTime) / 1000, 0.1) : 1 / 60
-    this.lastFrameTime = now
+    // Step animation by the display's own frame times, which are evenly spaced.
+    // Clamped so nothing snaps after a hidden tab or long stall.
+    const stamp = frameTime ?? now
+    const dt = this.lastFrameTime > 0 ? Math.max(0, Math.min((stamp - this.lastFrameTime) / 1000, 0.1)) : 1 / 60
+    this.lastFrameTime = stamp
 
     const rw = Math.floor(width * this.dpr)
     const rh = Math.floor(height * this.dpr)
@@ -675,11 +685,6 @@ export class Renderer {
     let mapped: Record<string, number> = { ...mergedBase, ...graphOut }
 
     stepPointer(this.pointer, dt)
-    // a tap kicks every shader's beat response, not just the composite
-    if (this.pointer.tapped) {
-      this.pointer.tapped = false
-      this.react.kick = Math.max(this.react.kick, 0.8)
-    }
     this.updateReact(audio, mapped.speed ?? 1, dt, renderTime)
     stepStage(this.stage, audio, dt)
     this.frameDt = dt
@@ -830,6 +835,7 @@ export class Renderer {
     gl.bindVertexArray(null)
 
     this.frameCount++
+    this.totalFrames++
     if (now - this.lastFpsTime >= 1000) {
       this.fps = this.frameCount
       this.frameCount = 0
@@ -840,17 +846,17 @@ export class Renderer {
 
     // Adaptive resolution (D30): settle a few frames first so first-frame
     // compile jank never nukes the scale, then let the controller re-gauge.
-    if (this.frameCount > 30 && !this.transition) {
-      const wallMs = now - this.frameStartMs
+    const wallMs = performance.now() - this.frameStartMs
+    if (this.totalFrames > 30 && !this.transition) {
       this.adaptive = stepAdaptive(this.adaptive, wallMs, this.gpuSampleMs > 0 ? this.gpuSampleMs : undefined, now)
       if (Math.abs(this.adaptive.scale - this.adaptiveScale) > 0.001) {
         this.adaptiveScale = this.adaptive.scale
-        this.resize(this.lastW, this.lastH, this.lastDpr)
+        this.rescale = true
       }
     }
 
     // Perf overlay sink (ref-driven DOM, never React state): D12/Agent 4
-    audioDataBridge.frameMs = now - this.frameStartMs
+    audioDataBridge.frameMs = wallMs
     audioDataBridge.gpuMs = this.gpuSampleMs
     audioDataBridge.scale = this.adaptiveScale
     audioDataBridge.resolution = `${rw} x ${rh}`
@@ -895,18 +901,21 @@ export class Renderer {
     set('uHueDrift', s.hue)
     set('uSeed', s.seed % 97)
     const ptr = this.pointer
-    if (loc.uPointer) gl.uniform4f(loc.uPointer, ptr.x, ptr.y, ptr.presence, ptr.hold)
+    const hold = ptr.hold * ptr.hold * (3 - 2 * ptr.hold)
+    if (loc.uPointer) gl.uniform4f(loc.uPointer, ptr.sx, ptr.sy, ptr.presence, hold)
     if (loc['uRipples[0]']) gl.uniform3fv(loc['uRipples[0]'], ptr.ripples)
 
     gl.activeTexture(gl.TEXTURE4)
     const size = `${res[0]}x${res[1]}`
-    const fresh = !this.lastTex || this.lastSize !== size
-    if (!this.lastTex) this.lastTex = this.makeTexture()
-    gl.bindTexture(gl.TEXTURE_2D, this.lastTex)
-    if (fresh) {
+    const fresh = !this.lastTex
+    if (!this.lastTex) {
+      this.lastTex = this.makeTexture()
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, res[0], res[1], 0, gl.RGB, gl.UNSIGNED_BYTE, null)
-      this.lastSize = size
+    } else if (this.lastSize !== size) {
+      this.lastTex = this.resizeKeeping(this.lastTex, this.lastSize, res[0], res[1], gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE)
     }
+    this.lastSize = size
+    gl.bindTexture(gl.TEXTURE_2D, this.lastTex)
     if (loc.uLast) gl.uniform1i(loc.uLast, 4)
     if (loc.uAudio) gl.uniform1i(loc.uAudio, 3)
     // decay is defined per 60 Hz frame
@@ -934,6 +943,26 @@ export class Renderer {
     return tex
   }
 
+  /** A copy of the texture at a new size, so trails survive a resolution change. */
+  private resizeKeeping(old: WebGLTexture, oldSize: string, w: number, h: number, internal: number, format: number, type: number) {
+    const { gl } = this
+    const [ow, oh] = oldSize.split('x').map(Number)
+    const next = this.makeTexture()!
+    gl.texImage2D(gl.TEXTURE_2D, 0, internal, w, h, 0, format, type, null)
+    const read = gl.createFramebuffer()
+    const draw = gl.createFramebuffer()
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, read)
+    gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, old, 0)
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, draw)
+    gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, next, 0)
+    gl.blitFramebuffer(0, 0, ow, oh, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.LINEAR)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    gl.deleteFramebuffer(read)
+    gl.deleteFramebuffer(draw)
+    gl.deleteTexture(old)
+    return next
+  }
+
   /** Row 0: spectrum (lower half of the FFT), row 1: waveform. */
   private uploadAudio(audio: AudioSnapshot) {
     const { gl, audioBytes } = this
@@ -959,12 +988,16 @@ export class Renderer {
     if (!prev) return
     gl.activeTexture(gl.TEXTURE2)
     const size = `${rw}x${rh}`
-    if (!this.feedbackTex || this.feedbackSize !== size) {
-      if (!this.feedbackTex) this.feedbackTex = this.makeTexture()
-      gl.bindTexture(gl.TEXTURE_2D, this.feedbackTex)
+    if (!this.feedbackTex) {
+      this.feedbackTex = this.makeTexture()
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, rw, rh, 0, gl.RGBA, gl.HALF_FLOAT, null)
-      this.feedbackSize = size
+    } else if (this.feedbackSize !== size) {
+      // binding a framebuffer for the copy must not lose the one being drawn
+      const target = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null
+      this.feedbackTex = this.resizeKeeping(this.feedbackTex, this.feedbackSize, rw, rh, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, target)
     }
+    this.feedbackSize = size
     gl.bindTexture(gl.TEXTURE_2D, this.feedbackTex)
     gl.uniform1i(prev, 2)
     gl.activeTexture(gl.TEXTURE0)
@@ -984,7 +1017,8 @@ export class Renderer {
     const r = this.react
     const follow = (cur: number, target: number, tau: number) => cur + (target - cur) * (1 - Math.exp(-dt / tau))
     const hit = audio.beatOn ? 0.55 + 0.45 * Math.min(1, audio.bass) : audio.beatIntensity * (0.4 + 0.6 * audio.bass)
-    r.kick = Math.max(r.kick * Math.exp(-dt / 0.18), Math.min(1, hit))
+    // a tap kicks every shader's beat response, not just the composite
+    r.kick = Math.max(r.kick * Math.exp(-dt / 0.18), Math.min(1, hit), this.pointer.punch)
     r.bass = follow(r.bass, audio.bass, 0.07)
     r.treble = follow(r.treble, audio.treble, 0.06)
     r.energy = follow(r.energy, audio.volume, 0.25)

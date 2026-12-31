@@ -56,7 +56,12 @@ export function CanvasLayer() {
           renderer!.resize(window.innerWidth, window.innerHeight, window.devicePixelRatio)
         }
         resize()
-        window.addEventListener('resize', resize)
+        // dragging a window edge fires many events; one reallocation per frame is enough
+        let resizeFrame = 0
+        const queueResize = () => {
+          if (!resizeFrame) resizeFrame = requestAnimationFrame(() => { resizeFrame = 0; if (renderer) resize() })
+        }
+        window.addEventListener('resize', queueResize)
 
         // Store defaults to a random shader; fallback for HMR / edge cases
         const stored = useShaderStore.getState().activeShader
@@ -103,7 +108,8 @@ export function CanvasLayer() {
         const stop = () => {
           cancelAnimationFrame(animFrame)
           animFrame = 0
-          window.removeEventListener('resize', resize)
+          window.removeEventListener('resize', queueResize)
+          cancelAnimationFrame(resizeFrame)
           window.removeEventListener('pointermove', handleMove)
           window.removeEventListener('pointerdown', handleDown)
           window.removeEventListener('pointerup', handleUp)
@@ -138,7 +144,7 @@ export function CanvasLayer() {
           const customMappings = useShaderStore.getState().customAudioMappings
           const disabledMappings = useShaderStore.getState().disabledMappings
           const userParams = useShaderStore.getState().params
-          rendererRef.current.render(audioSnapshot, audioSnapshot.time, mouseRef.current, customMappings, userParams, disabledMappings)
+          rendererRef.current.render(audioSnapshot, audioSnapshot.time, mouseRef.current, customMappings, userParams, disabledMappings, timestamp)
           audioDataBridge.fps = rendererRef.current.getFPS()
 
           animFrame = requestAnimationFrame(tick)
